@@ -12,7 +12,7 @@ import {
   buildSecretRows, sortSecretRows, filterSecretRows, countSecretUsage, toggleSort,
   describeSecretBucket,
 } from './secrets-modal.logic';
-import { fileBaseName, fileScopedEnv } from '../../services/secret-scope.logic';
+import { fileBaseName, fileScopedEnv, secretIdentity } from '../../services/secret-scope.logic';
 import {
   normalizeEnvName,
   buildSecretSavedToast,
@@ -60,6 +60,13 @@ export class SecretsModalComponent {
   sortColumn: SortColumn = 'key';
   sortDirection: SortDirection = 'asc';
   filterQuery = '';
+  filterEnvironment = '';
+  editingSecret: { env: string; key: string } | null = null;
+  editKey = '';
+  editValue = '';
+  savingEdit = false;
+  private revealGeneration = 0;
+  private failedValues = new Set<string>();
 
   // Delete confirmation state
   showDeleteConfirm = false;
@@ -77,8 +84,11 @@ export class SecretsModalComponent {
         this.resetConfirmText = '';
         this.showResetConfirm = false;
         this.filterQuery = '';
+        this.filterEnvironment = '';
         this.isValuesRevealed = false;
         this.revealedValues = {};
+        this.failedValues.clear();
+        this.cancelEdit();
         this.showMasterPasswordPrompt = false;
         this.masterPasswordInput = '';
         this.masterPasswordConfirmInput = '';
@@ -91,16 +101,21 @@ export class SecretsModalComponent {
         this.secretToOverwrite = null;
 
         void this.initModalState();
+      } else if (!open && this.wasOpen) {
+        this.hideValues();
+        this.masterPasswordInput = '';
+        this.masterPasswordConfirmInput = '';
       }
       this.wasOpen = open;
     });
   }
 
   Object = Object;
+  readonly secretIdentity = secretIdentity;
 
   private async initModalState(): Promise<void> {
     const info = await this.secretService.loadVaultInfo();
-    if (info && !info.hasMasterPassword && this.getTotalSecretCount() > 0) {
+    if (this.isOpen() && info && !info.hasMasterPassword && this.getTotalSecretCount() > 0) {
       this.masterPasswordMode = 'set';
       this.masterPasswordInput = '';
       this.masterPasswordError = '';
@@ -153,10 +168,17 @@ export class SecretsModalComponent {
       this.cancelReset();
       return;
     }
+    if (this.editingSecret) {
+      this.cancelEdit();
+      return;
+    }
     this.close();
   }
 
   close(): void {
+    this.hideValues();
+    this.masterPasswordInput = '';
+    this.masterPasswordConfirmInput = '';
     this.panels.showSecretsModal.set(false);
   }
 
@@ -173,8 +195,15 @@ export class SecretsModalComponent {
   getDisplayRows(): SecretRow[] {
     const usageCounts = countSecretUsage(this.fileContent());
     const rows = buildSecretRows(this.allSecrets(), usageCounts, this.orphanedFiles());
-    const filtered = filterSecretRows(rows, this.filterQuery);
+    const filtered = filterSecretRows(rows, this.filterQuery)
+      .filter(row => !this.filterEnvironment || row.displayEnv === this.filterEnvironment);
     return sortSecretRows(filtered, this.sortColumn, this.sortDirection);
+  }
+
+  getFilterEnvironments(): string[] {
+    const rows = buildSecretRows(this.allSecrets(), {});
+    return [...new Set(rows.map(row => row.displayEnv))].sort((a, b) =>
+      a === 'default' ? -1 : b === 'default' ? 1 : a.localeCompare(b));
   }
 
   describeBucket(bucket: string): string {
@@ -220,7 +249,7 @@ export class SecretsModalComponent {
   }
 
   async handleSave() {
-    if (!this.newKey || !this.newValue) return;
+    if (!this.newKey.trim() || !this.newValue) return;
     const normalizedEnv = this.resolveTargetBucket();
     const normalizedKey = this.newKey.trim();
     if (this.allSecrets()[normalizedEnv]?.includes(normalizedKey)) {
@@ -247,6 +276,10 @@ export class SecretsModalComponent {
   private async saveSecret(env: string, key: string, value: string): Promise<void> {
     try {
       await this.secretService.saveSecret(env, key, value);
+      if (this.isValuesRevealed) {
+        this.revealedValues[secretIdentity(env, key)] = value;
+        this.failedValues.delete(secretIdentity(env, key));
+      }
       this.toast.success(buildSecretSavedToast({ key, env: describeSecretBucket(env) }));
       this.newKey = '';
       this.newValue = '';
@@ -313,6 +346,7 @@ export class SecretsModalComponent {
     if (!this.isResetEnabled) return;
     try {
       await this.secretService.resetVaultAndClear();
+      this.hideValues();
       this.toast.info('Vault reset. Add new secrets to continue.');
     } catch (error) {
       console.error('Failed to reset vault', error);
@@ -360,23 +394,103 @@ export class SecretsModalComponent {
   }
 
   hideValues() {
+    this.revealGeneration++;
     this.isValuesRevealed = false;
     this.revealedValues = {};
+    this.failedValues.clear();
+    this.cancelEdit();
   }
 
   getRevealedValue(env: string, key: string): string | undefined {
-    return this.revealedValues[`${env}:${key}`];
+    return this.revealedValues[secretIdentity(env, key)];
   }
 
   async loadSecretValue(env: string, key: string): Promise<void> {
+    const generation = this.revealGeneration;
+    const id = secretIdentity(env, key);
     try {
       // Exact bucket lookup: the table shows each stored value, not the
       // value that would win after scope/env fallback.
       const result = await this.secretService.getSecretValueExact(env, key);
-      this.revealedValues[`${env}:${key}`] = result.found ? result.value : '(error)';
+      if (generation !== this.revealGeneration) return;
+      if (result.found) {
+        this.revealedValues[id] = result.value;
+        this.failedValues.delete(id);
+      } else {
+        this.revealedValues[id] = '(error)';
+        this.failedValues.add(id);
+      }
     } catch (error) {
       console.error('Failed to get secret value', error);
-      this.revealedValues[`${env}:${key}`] = '(error)';
+      if (generation !== this.revealGeneration) return;
+      this.revealedValues[id] = '(error)';
+      this.failedValues.add(id);
+    }
+  }
+
+  canUseValue(env: string, key: string): boolean {
+    return this.isValuesRevealed && this.getRevealedValue(env, key) !== undefined
+      && !this.failedValues.has(secretIdentity(env, key));
+  }
+
+  async copySecret(env: string, key: string): Promise<void> {
+    if (!this.canUseValue(env, key)) return;
+    try {
+      await navigator.clipboard.writeText(this.getRevealedValue(env, key)!);
+      this.toast.success('Secret copied to clipboard');
+    } catch (error) {
+      console.error('Failed to copy secret', error);
+      this.toast.error('Failed to copy secret');
+    }
+  }
+
+  startEdit(env: string, key: string): void {
+    if (!this.canUseValue(env, key)) return;
+    this.editingSecret = { env, key };
+    this.editKey = key;
+    this.editValue = this.getRevealedValue(env, key)!;
+  }
+
+  cancelEdit(): void {
+    this.editingSecret = null;
+    this.editKey = '';
+    this.editValue = '';
+  }
+
+  async saveEdit(): Promise<void> {
+    const original = this.editingSecret;
+    const key = this.editKey.trim();
+    const value = this.editValue;
+    const generation = this.revealGeneration;
+    if (!original || !key || !value || this.savingEdit) return;
+    if (key !== original.key && this.allSecrets()[original.env]?.includes(key)) {
+      this.toast.error('A secret with that key already exists in this environment and scope');
+      return;
+    }
+    this.savingEdit = true;
+    try {
+      await this.secretService.saveSecret(original.env, key, value);
+      if (this.isValuesRevealed && generation === this.revealGeneration) {
+        this.revealedValues[secretIdentity(original.env, key)] = value;
+      }
+      if (key !== original.key) {
+        try {
+          await this.secretService.removeSecret(original.env, original.key);
+          delete this.revealedValues[secretIdentity(original.env, original.key)];
+        } catch (error) {
+          console.error('Failed to remove original secret after rename', error);
+          this.toast.error('New secret saved, but the original could not be removed');
+          this.cancelEdit();
+          return;
+        }
+      }
+      this.toast.success(buildSecretSavedToast({ key, env: describeSecretBucket(original.env) }));
+      this.cancelEdit();
+    } catch (error) {
+      console.error('Failed to update secret', error);
+      this.toast.error('Failed to update secret');
+    } finally {
+      this.savingEdit = false;
     }
   }
 
@@ -397,6 +511,7 @@ export class SecretsModalComponent {
 
   async submitMasterPassword(): Promise<void> {
     if (!this.masterPasswordInput) return;
+    const generation = this.revealGeneration;
     try {
       if (this.masterPasswordMode === 'set') {
         if (this.masterPasswordInput !== this.masterPasswordConfirmInput) {
@@ -405,18 +520,22 @@ export class SecretsModalComponent {
           return;
         }
         await this.secretService.setMasterPasswordAndRefresh(this.masterPasswordInput);
+        if (generation !== this.revealGeneration) return;
         this.showMasterPasswordPrompt = false;
         this.isValuesRevealed = true;
         this.masterPasswordAttempt = 0;
         this.masterPasswordConfirmInput = '';
+        this.masterPasswordInput = '';
         void this.loadAllSecretValues();
       } else {
         const valid = await this.secretService.verifyMasterPassword(this.masterPasswordInput);
+        if (generation !== this.revealGeneration) return;
         if (valid) {
           this.showMasterPasswordPrompt = false;
           this.isValuesRevealed = true;
           this.masterPasswordAttempt = 0;
           this.masterPasswordShake = false;
+          this.masterPasswordInput = '';
           void this.loadAllSecretValues();
         } else {
           this.masterPasswordAttempt += 1;
@@ -463,8 +582,7 @@ export class SecretsModalComponent {
       this.masterPasswordAttempt = 0;
       this.masterPasswordShake = false;
       this.showForgotPasswordConfirm = false;
-      this.isValuesRevealed = false;
-      this.revealedValues = {};
+      this.hideValues();
       this.focusMasterPasswordField();
     } catch (error) {
       console.error('Failed to reset vault during forgot-password flow', error);

@@ -1,7 +1,7 @@
 import { Inject, Injectable, signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import { BACKEND_CLIENT, BackendClientContract } from './backend-client.contract';
-import { isFileScopedEnv, secretLookupChain } from './secret-scope.logic';
+import { isFileScopedEnv, secretIdentity, secretLookupChain } from './secret-scope.logic';
 
 export type SecretIndex = Partial<Record<string, string[]>>;
 
@@ -197,7 +197,7 @@ export class SecretService {
   }
 
   private buildCacheKey(env: string, key: string): string {
-    return `${env}:${key}`;
+    return secretIdentity(env, key);
   }
 
   private invalidateVaultInfo() {

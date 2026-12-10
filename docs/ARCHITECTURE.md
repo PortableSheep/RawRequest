@@ -233,6 +233,9 @@ directives.
   Credential Manager, Linux Secret Service).
 * Referenced in requests as `{{secret:keyName}}`.
 * Managed via the UI or `SecretVault` Go code (`internal/secretvaultlogic`).
+  In the Secrets modal, filter by environment (or show all), then reveal values
+  with the master password to view, copy, or edit them. Renaming a key does not
+  update references in `.http` files.
 * Secrets can be **Global** (shared by every file) or **scoped to a single
   `.http` file**, so two files can each define `client_secret` with different
   values. File-scoped secrets live in the vault under a synthetic environment

@@ -54,6 +54,13 @@ describe('SecretService', () => {
     expect(service).toBeTruthy();
   });
 
+  it('keeps exact bucket and key pairs separate when either contains colons', async () => {
+    backend.getSecretValue.mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+    expect(await service.getSecretValueExact('dev', 'path:key')).toEqual({ value: 'first', found: true });
+    expect(await service.getSecretValueExact('dev:path', 'key')).toEqual({ value: 'second', found: true });
+    expect(backend.getSecretValue).toHaveBeenCalledTimes(2);
+  });
+
   describe('refreshSecrets', () => {
     it('should populate allSecrets from backend', async () => {
       const secrets = { dev: ['API_KEY'], prod: ['DB_PASS'] };

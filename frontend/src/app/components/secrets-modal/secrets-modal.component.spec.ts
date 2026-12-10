@@ -18,6 +18,7 @@ function createMockSecretService(secrets: any = {}) {
     secretToDelete: null as any,
     loadVaultInfo: vi.fn().mockResolvedValue(undefined),
     saveSecret: vi.fn().mockResolvedValue(undefined),
+    removeSecret: vi.fn().mockResolvedValue(undefined),
     deleteConfirmedSecret: vi.fn().mockResolvedValue('deleted_key'),
     cancelDeleteSecret: vi.fn(),
     confirmDeleteSecret: vi.fn(),
@@ -169,6 +170,114 @@ describe('SecretsModalComponent', () => {
     beforeEach(() => {
       mockPanels.showSecretsModal.set(true);
       fixture.detectChanges();
+    });
+
+    describe('managing revealed secrets', () => {
+      beforeEach(() => {
+        mockPanels.showSecretsModal.set(true);
+        fixture.detectChanges();
+        component.isValuesRevealed = true;
+      });
+
+      it('filters stored environments including file-scoped entries, independently of the current file', () => {
+        mockSecretService.allSecrets.set({
+          default: ['api_key'],
+          '@file:staging:/tmp/api.http': ['api_key'],
+          dev: ['api_key'],
+        });
+        fixture.detectChanges();
+        expect(component.getFilterEnvironments()).toEqual(['default', 'dev', 'staging']);
+        component.filterEnvironment = 'staging';
+        expect(component.getDisplayRows().map(row => row.env)).toEqual(['@file:staging:/tmp/api.http']);
+        component.filterQuery = 'missing';
+        fixture.changeDetectorRef.markForCheck();
+        fixture.detectChanges();
+        expect(fixture.nativeElement.textContent).toContain('No secrets match these filters');
+        component.filterQuery = '';
+        component.filterEnvironment = '';
+        expect(component.getDisplayRows()).toHaveLength(3);
+      });
+
+      it('renders the complete revealed value and copies the exact scoped value', async () => {
+        const value = 'a long value '.repeat(30) + '\nlast line';
+        mockSecretService.getSecretValueExact.mockResolvedValueOnce({ value, found: true });
+        await component.loadSecretValue('dev', 'api_key');
+        fixture.changeDetectorRef.markForCheck();
+        fixture.detectChanges();
+        const cell = [...fixture.nativeElement.querySelectorAll('.secrets-modal__cell-value') as NodeListOf<HTMLElement>]
+          .find(el => el.textContent?.includes('last line'));
+        expect(cell?.textContent).toContain(value);
+        const original = navigator.clipboard;
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+        try {
+          await component.copySecret('dev', 'api_key');
+          expect(writeText).toHaveBeenCalledWith(value);
+          component.hideValues();
+          await component.copySecret('dev', 'api_key');
+          expect(writeText).toHaveBeenCalledTimes(1);
+        } finally {
+          Object.defineProperty(navigator, 'clipboard', { value: original, configurable: true });
+        }
+      });
+
+      it('edits a value and renames a key only in its original bucket', async () => {
+        const bucket = '@file:dev:/tmp/api.http';
+        await component.loadSecretValue(bucket, 'api_key');
+        component.startEdit(bucket, 'api_key');
+        component.editKey = 'renamed';
+        component.editValue = 'updated';
+        await component.saveEdit();
+        expect(mockSecretService.saveSecret).toHaveBeenCalledWith(bucket, 'renamed', 'updated');
+        expect(mockSecretService.removeSecret).toHaveBeenCalledWith(bucket, 'api_key');
+        expect(component.getRevealedValue(bucket, 'renamed')).toBe('updated');
+        expect(component.getRevealedValue(bucket, 'api_key')).toBeUndefined();
+      });
+
+      it('updates a value without removing the key', async () => {
+        await component.loadSecretValue('dev', 'api_key');
+        component.startEdit('dev', 'api_key');
+        component.editValue = 'updated';
+        await component.saveEdit();
+        expect(mockSecretService.saveSecret).toHaveBeenCalledWith('dev', 'api_key', 'updated');
+        expect(mockSecretService.removeSecret).not.toHaveBeenCalled();
+        expect(component.getRevealedValue('dev', 'api_key')).toBe('updated');
+      });
+
+      it('prevents a rename from overwriting an existing key and keeps the editor open', async () => {
+        await component.loadSecretValue('default', 'api_key');
+        component.startEdit('default', 'api_key');
+        component.editKey = 'db_password';
+        await component.saveEdit();
+        expect(mockSecretService.saveSecret).not.toHaveBeenCalled();
+        expect(component.editingSecret).toEqual({ env: 'default', key: 'api_key' });
+        expect(mockToast.error).toHaveBeenCalled();
+      });
+
+      it('reports a partial rename if removing the original fails', async () => {
+        await component.loadSecretValue('dev', 'api_key');
+        component.startEdit('dev', 'api_key');
+        component.editKey = 'new_key';
+        mockSecretService.removeSecret.mockRejectedValueOnce(new Error('delete failed'));
+        await component.saveEdit();
+        expect(mockToast.error).toHaveBeenCalledWith('New secret saved, but the original could not be removed');
+        expect(component.getRevealedValue('dev', 'api_key')).toBe('revealed_value');
+      });
+
+      it('does not allow editing a failed lookup and discards a late lookup after hiding', async () => {
+        mockSecretService.getSecretValueExact.mockResolvedValueOnce({ value: '', found: false });
+        await component.loadSecretValue('dev', 'api_key');
+        component.startEdit('dev', 'api_key');
+        expect(component.editingSecret).toBeNull();
+
+        let resolve!: (value: { value: string; found: boolean }) => void;
+        mockSecretService.getSecretValueExact.mockReturnValueOnce(new Promise(r => { resolve = r; }));
+        const pending = component.loadSecretValue('default', 'api_key');
+        component.hideValues();
+        resolve({ value: 'late', found: true });
+        await pending;
+        expect(component.getRevealedValue('default', 'api_key')).toBeUndefined();
+      });
     });
 
     it('should render secret rows from service', () => {
@@ -439,6 +548,19 @@ describe('SecretsModalComponent', () => {
       expect(mockSecretService.verifyMasterPassword).toHaveBeenCalledWith('password');
       expect(component.showMasterPasswordPrompt).toBe(false);
       expect(component.isValuesRevealed).toBe(true);
+    });
+
+    it('does not reveal values if verification finishes after the modal closes', async () => {
+      let resolve!: (valid: boolean) => void;
+      mockSecretService.verifyMasterPassword.mockReturnValueOnce(new Promise(r => { resolve = r; }));
+      component.masterPasswordMode = 'verify';
+      component.masterPasswordInput = 'password';
+      const pending = component.submitMasterPassword();
+      component.close();
+      resolve(true);
+      await pending;
+      expect(component.isValuesRevealed).toBe(false);
+      expect(mockSecretService.getSecretValueExact).not.toHaveBeenCalled();
     });
 
     it('should auto-load all secret values after successful verify', async () => {

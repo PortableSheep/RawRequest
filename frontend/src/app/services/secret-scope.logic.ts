@@ -6,6 +6,10 @@
  */
 export const FILE_SCOPE_PREFIX = '@file:';
 
+export function secretIdentity(env: string, key: string): string {
+  return JSON.stringify([env, key]);
+}
+
 export function normalizeEnvName(env: string | null | undefined): string {
   const trimmed = (env || '').trim();
   return trimmed.length ? trimmed : 'default';
