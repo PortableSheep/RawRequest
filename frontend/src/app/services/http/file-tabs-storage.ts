@@ -32,9 +32,21 @@ export function saveFileTabsToStorage(
   storage: StorageLike,
   logger: FileTabsStorageLogger = {}
 ): void {
+  // History files retain full responses; tab autosaves must stay small.
+  let responseBudget = 256_000;
   const compactTabs = files.map((file) => {
     const { savedContent: _savedContent, ...rest } = file;
-    return rest as FileTab;
+    const responseData: FileTab['responseData'] = {};
+    for (const [index, response] of Object.entries(file.responseData)) {
+      const size = (response.body?.length ?? 0) + (response.requestPreview?.body?.length ?? 0)
+        + (response.chainItems ?? []).reduce((total, entry) =>
+          total + (entry.response?.body.length ?? 0) + (entry.request.body?.length ?? 0), 0);
+      if (size <= responseBudget) {
+        responseData[Number(index)] = response;
+        responseBudget -= size;
+      }
+    }
+    return { ...rest, responseData };
   });
 
   try {

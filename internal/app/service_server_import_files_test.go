@@ -1,11 +1,64 @@
 package app
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestServiceLargeResponseHistoryRoundTrip(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	_, server := newTestServiceServer(t, nil)
+	dir := t.TempDir()
+	body := strings.Repeat("download data\n", 300_000)
+	responseJSON, err := json.Marshal(map[string]any{
+		"status": 200, "statusText": "OK", "body": body,
+		"requestPreview": map[string]string{"method": "GET", "url": "https://example.com/download"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		saveRoute   string
+		savePayload map[string]any
+		loadRoute   string
+		loadPayload map[string]any
+	}{
+		{
+			name: "saved file", saveRoute: "/v1/save-response-file",
+			savePayload: map[string]any{"requestFilePath": filepath.Join(dir, "download.http"), "responseJson": string(responseJSON)},
+			loadRoute:   "/v1/load-file-history-from-dir", loadPayload: map[string]any{"fileId": "download", "dir": dir},
+		},
+		{
+			name: "unsaved tab", saveRoute: "/v1/save-response-file-to-run-location",
+			savePayload: map[string]any{"fileId": "download", "responseJson": string(responseJSON)},
+			loadRoute:   "/v1/load-file-history-from-run-location", loadPayload: map[string]any{"fileId": "download"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := postJSONTo(t, server.URL, tc.saveRoute, tc.savePayload)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("save status=%d: %s", resp.StatusCode, readBody(t, resp))
+			}
+			readBody(t, resp)
+			resp = postJSONTo(t, server.URL, tc.loadRoute, tc.loadPayload)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("load status=%d: %s", resp.StatusCode, readBody(t, resp))
+			}
+			history := mustDecodeJSON[[]HistoryItem](t, resp)
+			if len(history) != 1 {
+				t.Fatalf("expected one history item, got %d", len(history))
+			}
+			if history[0].ResponseData["body"] != body || history[0].URL != "https://example.com/download" {
+				t.Fatal("large response history did not round-trip intact")
+			}
+		})
+	}
+}
 
 // TestServiceImportCollectionEndpoint locks in the /v1/import-collection
 // contract: a Postman collection JSON path is auto-detected and converted

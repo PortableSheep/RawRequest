@@ -24,7 +24,12 @@ export class HistoryStoreService {
   }
 
   async load(fileId: string, filePath?: string): Promise<HistoryItem[]> {
+    const previous = this.cache.get(fileId);
     const history = await this.http.loadHistory(fileId, filePath);
+    // A save may publish newer history while this disk read is in flight.
+    if (this.cache.get(fileId) !== previous) {
+      return this.cache.get(fileId) ?? [];
+    }
     this.cache.set(fileId, history);
     return history;
   }

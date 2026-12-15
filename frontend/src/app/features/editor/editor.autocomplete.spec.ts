@@ -1,4 +1,54 @@
-import { buildVarCompletions, VarCompletionItem } from './editor.autocomplete';
+import { EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { completionStatus, startCompletion } from '@codemirror/autocomplete';
+import { applyVariableCompletion, buildVarCompletions, createAutocompleteExtension, VarCompletionItem } from './editor.autocomplete';
+
+describe('accepting variable completions', () => {
+  it('accepts a suggested variable with Enter and continues typing outside its markup', async () => {
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: 'GET {{tok}}/path',
+        selection: { anchor: 9 },
+        extensions: [createAutocompleteExtension({
+          getVariables: () => ({ token: 'value' }), getEnvironments: () => ({}),
+          getCurrentEnv: () => '', getSecrets: () => ({}), getRequests: () => [],
+          getRequestNames: () => []
+        })]
+      }),
+      parent: document.body
+    });
+    try {
+      startCompletion(view);
+      await expect.poll(() => completionStatus(view.state)).toBe('active');
+      await new Promise(resolve => setTimeout(resolve, 100));
+      view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(view.state.doc.toString()).toBe('GET {{token}}/path');
+      view.dispatch(view.state.replaceSelection('!'));
+      expect(view.state.doc.toString()).toBe('GET {{token}}!/path');
+    } finally {
+      view.destroy();
+    }
+  });
+
+  it.each([
+    ['{{tok}}/next', 5, 'token', '{{token}}/next'],
+    ['{{tok', 5, 'token', '{{token}}'],
+    ['{{secret:api}}/next', 12, 'apiKey', '{{secret:apiKey}}/next'],
+    ['{{request1.res}}', 14, 'request1.response.body', '{{request1.response.body}}']
+  ])('moves the caret after the closing braces in %s', (doc, to, value, expected) => {
+    const from = doc.startsWith('{{secret:') ? 9 : 2;
+    const view = new EditorView({ state: EditorState.create({ doc, selection: { anchor: to } }) });
+    try {
+      applyVariableCompletion(value)(view, { label: value }, from, to);
+      expect(view.state.doc.toString()).toBe(expected);
+      expect(view.state.selection.main.head).toBe(expected.indexOf('}}') + 2);
+      view.dispatch(view.state.replaceSelection('!'));
+      expect(view.state.doc.toString()).toBe(expected.replace('}}', '}}!'));
+    } finally {
+      view.destroy();
+    }
+  });
+});
 
 describe('buildVarCompletions', () => {
   function call(params: Partial<Parameters<typeof buildVarCompletions>[0]> = {}): VarCompletionItem[] {

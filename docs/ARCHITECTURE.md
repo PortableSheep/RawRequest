@@ -123,6 +123,20 @@ commit the regenerated file. Do not hand-edit
 * **CodeMirror:** Used for `.http` file editing with custom syntax
   highlighting and linting (custom lezer grammars).
 
+**Large responses and history:**
+
+Full responses are saved in `.responses/` history files unless `@no-history`
+is set. Tab autosaves retain only a bounded response cache (256,000 body
+characters across tabs, including chain previews), so editing does not
+repeatedly serialize multi-megabyte downloads into synchronous localStorage.
+Responses omitted from that tab cache remain available in history.
+
+The response viewer bypasses syntax highlighting above 500,000 characters
+and splits long plain-text lines into virtual rows of at most 2,000
+characters. Rows have a fixed height for CDK scrolling; continuation rows
+do not repeat line numbers. Copy/save actions still use the full body.
+History loads must not overwrite newer history published by a completed save.
+
 **Wails Integration:**
 
 * Frontend calls Go via `@wailsjs/go/app/App` bindings.

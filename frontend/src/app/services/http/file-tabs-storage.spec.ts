@@ -1,6 +1,63 @@
 import { loadFileTabsFromStorage, saveFileTabsToStorage } from './file-tabs-storage';
+import type { FileTab, ResponseData } from '../../models/http.models';
 
 describe('file-tabs-storage', () => {
+  it('omits multi-MB responses before serialization without changing the live response', () => {
+    const body = 'x'.repeat(3 * 1024 * 1024);
+    const response: ResponseData = { status: 200, statusText: 'OK', headers: {}, body, responseTime: 1 };
+    const serializeResponse = vi.fn(() => { throw new Error('Large response was serialized'); });
+    Object.defineProperty(response, 'toJSON', { value: serializeResponse });
+    const file: FileTab = {
+      id: 'large', name: 'large.http', content: 'GET https://example.com', requests: [],
+      environments: {}, variables: {}, responseData: { 0: response }, groups: []
+    };
+    const setItem = vi.fn();
+
+    saveFileTabsToStorage('k', [file], { getItem: () => null, setItem });
+
+    expect(serializeResponse).not.toHaveBeenCalled();
+    expect(setItem).toHaveBeenCalledOnce();
+    expect(JSON.parse(setItem.mock.calls[0][1])[0]).toMatchObject({
+      content: file.content, responseData: {}
+    });
+    expect(file.responseData[0].body).toBe(body);
+  });
+
+  it('includes chain bodies in the cache budget while preserving small responses', () => {
+    const small: ResponseData = { status: 200, statusText: 'OK', headers: {}, body: 'ok', responseTime: 1 };
+    const chain: ResponseData = {
+      ...small,
+      chainItems: [{
+        id: 'download', label: 'download', request: { method: 'GET', url: '/', headers: {} },
+        response: { ...small, body: 'x'.repeat(300_000) }
+      }]
+    };
+    const file: FileTab = {
+      id: 'file', name: 'file', content: '', requests: [], environments: {}, variables: {},
+      responseData: { 0: small, 1: chain }, groups: []
+    };
+    const setItem = vi.fn();
+    saveFileTabsToStorage('k', [file], { getItem: () => null, setItem });
+    expect(JSON.parse(setItem.mock.calls[0][1])[0].responseData).toEqual({ 0: small });
+  });
+
+  it('shares the response budget across tabs and includes the exact boundary', () => {
+    const response: ResponseData = {
+      status: 200, statusText: 'OK', headers: {}, body: 'x'.repeat(128_000), responseTime: 1
+    };
+    const file: FileTab = {
+      id: 'file', name: 'file', content: '', requests: [], environments: {}, variables: {},
+      responseData: { 0: response }, groups: []
+    };
+    const setItem = vi.fn();
+    saveFileTabsToStorage('k', [file, { ...file, id: 'second' }, { ...file, id: 'third' }],
+      { getItem: () => null, setItem });
+    const saved = JSON.parse(setItem.mock.calls[0][1]);
+    expect(saved[0].responseData[0].body).toBe(response.body);
+    expect(saved[1].responseData[0].body).toBe(response.body);
+    expect(saved[2].responseData).toEqual({});
+  });
+
   it('loads empty array when missing', () => {
     const storage = { getItem: () => null, setItem: () => {} };
     expect(loadFileTabsFromStorage('k', storage)).toEqual([]);

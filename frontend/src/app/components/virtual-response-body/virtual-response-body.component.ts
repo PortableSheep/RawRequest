@@ -8,6 +8,7 @@ import { SyntaxHighlightWorkerService, HighlightResult } from '../../services/sy
 interface HighlightedLine {
   lineNumber: number;
   content: string | SafeHtml;
+  continuation?: boolean;
 }
 
 @Component({
@@ -32,40 +33,36 @@ export class VirtualResponseBodyComponent implements OnDestroy, AfterViewInit {
   
   private highlightResult = signal<HighlightResult | null>(null);
   private highlightSub?: Subscription;
-  private cachedBodyHash = '';
-  private cachedLines: HighlightedLine[] = [];
   private viewportReady = false;
-  
-  private lineCount = computed(() => {
-    const bodyText = this.body();
-    if (!bodyText) return 0;
-    return this.splitTextIntoLines(bodyText).length;
-  });
   
   lines = computed<HighlightedLine[]>(() => {
     const bodyText = this.body();
     if (!bodyText) return [];
     
-    const bodyHash = `${bodyText.length}:${bodyText.slice(0, 100)}:${bodyText.slice(-100)}`;
-    if (bodyHash === this.cachedBodyHash && this.cachedLines.length > 0) {
-      return this.cachedLines;
-    }
-    
     const result = this.highlightResult();
     
-    if (result?.html) {
-      const lines = this.splitHighlightedIntoLines(result.html, result.lineCount);
-      this.cachedBodyHash = bodyHash;
-      this.cachedLines = lines;
-      return lines;
+    if (result?.html && bodyText.length <= 500_000) {
+      return this.splitHighlightedIntoLines(result.html, result.lineCount);
     }
     
-    const bodyLines = this.splitTextIntoLines(bodyText);
-    const lines = bodyLines.map((line, index) => ({
-      lineNumber: index + 1,
-      content: this.escapeHtml(line)
-    }));
-    
+    const lines: HighlightedLine[] = [];
+    this.splitTextIntoLines(bodyText).forEach((line, index) => {
+      // Virtual scrolling also needs bounded rows for minified JSON/downloads.
+      let offset = 0;
+      do {
+        let end = Math.min(offset + 2000, line.length);
+        const lastCodeUnit = line.charCodeAt(end - 1);
+        if (end < line.length && lastCodeUnit >= 0xD800 && lastCodeUnit <= 0xDBFF) {
+          end--;
+        }
+        lines.push({
+          lineNumber: index + 1,
+          continuation: offset > 0,
+          content: this.escapeHtml(line.slice(offset, end))
+        });
+        offset = end;
+      } while (offset < line.length);
+    });
     return lines;
   });
 
@@ -80,14 +77,12 @@ export class VirtualResponseBodyComponent implements OnDestroy, AfterViewInit {
         }
         
         this.highlightResult.set(null);
-        this.cachedBodyHash = '';
-        this.cachedLines = [];
       
         if (this.viewport) {
           this.viewport.scrollToIndex(0, 'auto');
         }
         
-        if (!bodyText) {
+        if (!bodyText || bodyText.length > 500_000) {
           this.isProcessing.set(false);
           this.refreshViewport();
           return;
@@ -155,7 +150,7 @@ export class VirtualResponseBodyComponent implements OnDestroy, AfterViewInit {
   }
   
   trackByLineNumber(index: number, line: HighlightedLine): number {
-    return line.lineNumber;
+    return index;
   }
   
   private refreshViewport(): void {

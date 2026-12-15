@@ -1,4 +1,4 @@
-import { autocompletion, Completion, CompletionContext, CompletionResult, CompletionSection } from '@codemirror/autocomplete';
+import { autocompletion, Completion, CompletionContext, CompletionResult, CompletionSection, insertCompletionText } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
 
 import { ANNOTATIONS, CONTENT_TYPES, HTTP_HEADERS, HTTP_METHODS, LOAD_TEST_KEYS } from './editor.constants';
@@ -89,11 +89,6 @@ function httpCompletions(context: CompletionContext, deps: AutocompleteDeps): Co
     }
   }
 
-  // Detect whether closeBrackets already inserted }} after cursor
-  const textAfterCursor = lineText.slice(cursorPos);
-  const hasClosingBraces = textAfterCursor.startsWith('}}');
-  const closeSuffix = hasClosingBraces ? '' : '}}';
-
   // Check for secret completion: {{secret:
   const secretMatch = textBeforeCursor.match(/\{\{\s*secret:([^}\r\n]*)$/);
   if (secretMatch) {
@@ -109,7 +104,7 @@ function httpCompletions(context: CompletionContext, deps: AutocompleteDeps): Co
         label: k,
         type: 'variable',
         detail: `secret:${env}`,
-        apply: `${k}${closeSuffix}`
+        apply: applyVariableCompletion(k)
       }));
 
     if (!options.length) return null;
@@ -138,8 +133,9 @@ function httpCompletions(context: CompletionContext, deps: AutocompleteDeps): Co
         currentEnv: deps.getCurrentEnv(),
         chainRequests,
         secretKeys,
-        closeSuffix
+        closeSuffix: '}}'
       })
+        .map(item => ({ ...item, apply: applyVariableCompletion(item.label) }))
     );
 
     if (completions.length === 0) return null;
@@ -222,6 +218,13 @@ function httpCompletions(context: CompletionContext, deps: AutocompleteDeps): Co
   }
 
   return null;
+}
+
+export function applyVariableCompletion(value: string): NonNullable<Exclude<Completion['apply'], string>> {
+  return (view, completion, from, to) => {
+    const hasClosingBraces = view.state.sliceDoc(to, to + 2) === '}}';
+    view.dispatch(insertCompletionText(view.state, `${value}}}`, from, to + (hasClosingBraces ? 2 : 0)));
+  };
 }
 
 export type ChainRequestRef = { index: number; name: string };
