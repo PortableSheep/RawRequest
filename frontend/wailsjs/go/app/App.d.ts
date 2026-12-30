@@ -4,8 +4,6 @@ import {app} from '../models';
 import {scriptlogstore} from '../models';
 import {importers} from '../models';
 
-export function AddEnvVariable(arg1:string,arg2:string):Promise<void>;
-
 export function CheckForUpdates():Promise<app.UpdateInfo>;
 
 export function ClearFileHistory(arg1:string,arg2:string):Promise<void>;
@@ -26,10 +24,6 @@ export function ExportSecrets():Promise<Record<string, Record<string, string>>>;
 
 export function GetAppVersion():Promise<string>;
 
-export function GetEnvVariables(arg1:string):Promise<Record<string, string>>;
-
-export function GetEnvironments():Promise<Record<string, Record<string, string>>>;
-
 export function GetExamplesFile():Promise<app.ExamplesForFirstRunResponse>;
 
 export function GetExamplesForFirstRun():Promise<app.ExamplesForFirstRunResponse>;
@@ -41,10 +35,6 @@ export function GetMockServerStatus():Promise<app.MockServerStatus>;
 export function GetScriptLogs():Promise<Array<scriptlogstore.Entry>>;
 
 export function GetSecretValue(arg1:string,arg2:string):Promise<string>;
-
-export function GetVariable(arg1:string):Promise<string>;
-
-export function GetVariables():Promise<Record<string, string>>;
 
 export function GetVaultInfo():Promise<app.VaultInfo>;
 
@@ -86,8 +76,6 @@ export function OpenImportFilesDialog():Promise<Array<string>>;
 
 export function OpenReleaseURL(arg1:string):Promise<void>;
 
-export function ParseResponseForVariables(arg1:string):Promise<void>;
-
 export function QuitApp():Promise<void>;
 
 export function ReadFileContents(arg1:string):Promise<string>;
@@ -95,8 +83,6 @@ export function ReadFileContents(arg1:string):Promise<string>;
 export function RecordDiagnosticLog(arg1:string,arg2:string):Promise<void>;
 
 export function RecordScriptLog(arg1:string,arg2:string,arg3:string):Promise<void>;
-
-export function RenameEnvironment(arg1:string,arg2:string):Promise<void>;
 
 export function ResetVault():Promise<Record<string, Array<string>>>;
 
@@ -120,15 +106,9 @@ export function SaveWindowState():Promise<void>;
 
 export function SendNotification(arg1:string,arg2:string):Promise<void>;
 
-export function SetEnvVariable(arg1:string,arg2:string):Promise<void>;
-
-export function SetEnvironment(arg1:string):Promise<void>;
-
 export function SetMasterPassword(arg1:string):Promise<void>;
 
 export function SetUnsavedChanges(arg1:boolean):Promise<void>;
-
-export function SetVariable(arg1:string,arg2:string):Promise<void>;
 
 export function ShowSaveDialog(arg1:string):Promise<string>;
 
