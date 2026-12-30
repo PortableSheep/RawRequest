@@ -70,10 +70,19 @@ describe('SplitPaneService', () => {
     });
   });
 
-  describe('onWindowResize', () => {
+  describe('onContainerResize', () => {
+    it('stacks the panes when the container is narrow, however wide the window is', () => {
+      Object.defineProperty(window, 'innerWidth', { value: 3000, configurable: true });
+      const at = (width: number) => ({ getBoundingClientRect: () => ({ width }) }) as HTMLElement;
+      service.onContainerResize(at(SPLIT_LAYOUT_BREAKPOINT_PX - 1));
+      expect(service.isSplitLayout).toBe(false);
+      service.onContainerResize(at(SPLIT_LAYOUT_BREAKPOINT_PX));
+      expect(service.isSplitLayout).toBe(true);
+    });
+
     it('should refresh layout state', () => {
       Object.defineProperty(window, 'innerWidth', { value: SPLIT_LAYOUT_BREAKPOINT_PX, configurable: true });
-      service.onWindowResize(undefined);
+      service.onContainerResize(undefined);
       expect(service.isSplitLayout).toBe(true);
     });
 
@@ -81,7 +90,7 @@ describe('SplitPaneService', () => {
       Object.defineProperty(window, 'innerWidth', { value: SPLIT_LAYOUT_BREAKPOINT_PX, configurable: true });
       service.editorPaneWidthPx = 9999;
       const container = { getBoundingClientRect: () => ({ width: 800 }) } as HTMLElement;
-      service.onWindowResize(container);
+      service.onContainerResize(container);
       expect(service.editorPaneWidthPx).toBeLessThan(9999);
     });
   });

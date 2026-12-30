@@ -11,11 +11,17 @@
   border-bottom: 1px solid var(--rr-border-color);
   background: var(--rr-surface-2);
   font-size: 12px;
+  white-space: nowrap;
+
+  > * { flex-shrink: 0; }
 }
 
 .response__title { font-weight: 600; }
-.response__space { flex: 1; }
+.response__space { flex: 1 1 0; }
 .response__fact { color: var(--rr-text-secondary); font-variant-numeric: tabular-nums; }
+
+// The only part that may shrink when the panel is narrow.
+.response__head > .response__copy-as { flex-shrink: 1; min-width: 0; }
 
 .response__copy-as {
   height: 26px;

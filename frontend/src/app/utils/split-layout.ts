@@ -1,8 +1,9 @@
-export const SPLIT_LAYOUT_BREAKPOINT_PX = 1024;
-
 export const SPLITTER_COL_WIDTH_PX = 10;
 export const MIN_LEFT_PX = 340;
-export const MIN_RIGHT_PX = 420;
+export const MIN_RIGHT_PX = 380;
+
+/** Narrower than this, the panes are stacked. Fits the default window with the sidebar open. */
+export const SPLIT_LAYOUT_BREAKPOINT_PX = MIN_LEFT_PX + SPLITTER_COL_WIDTH_PX + MIN_RIGHT_PX;
 
 /** Before the user drags the splitter, both panes are equally wide. */
 export function defaultLeftPx(containerWidthPx: number): number {

@@ -27,6 +27,7 @@
             <div
                 #mainSplit
                 class="rr-split"
+                [class.rr-split--row]="splitPane.isSplitLayout"
                 [style.gridTemplateColumns]="splitPane.splitGridTemplateColumns"
             >
                 <div class="glass-panel glass-panel--static rr-panel rr-panel--accent-blue rr-main-pane rr-main-pane--left">

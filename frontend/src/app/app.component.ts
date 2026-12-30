@@ -7,6 +7,8 @@ import {
   inject,
   ViewChild,
   HostListener,
+  AfterViewInit,
+  NgZone,
   ElementRef,
   effect,
 } from "@angular/core";
@@ -92,7 +94,7 @@ import { DiagnosticLoggerService } from "./services/diagnostic-logger.service";
   styleUrls: ["./app.component.scss"],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class AppComponent implements OnInit, OnDestroy {
+export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   title = "RawRequest";
 
   private readonly secretService = inject(SecretService);
@@ -107,6 +109,8 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly fileSave = inject(FileSaveService);
   readonly startup = inject(StartupService);
   private readonly cdr = inject(ChangeDetectorRef);
+  private readonly zone = inject(NgZone);
+  private splitResize?: ResizeObserver;
   private readonly diagnostics = inject(DiagnosticLoggerService);
   private readonly confirm = inject(ConfirmDialogService);
   private readonly events = inject(EventTransportService);
@@ -181,7 +185,19 @@ export class AppComponent implements OnInit, OnDestroy {
     };
   }
 
+  ngAfterViewInit() {
+    const container = this.mainSplitEl?.nativeElement;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    // Also fires when the sidebar opens, closes or is resized.
+    this.splitResize = new ResizeObserver(() => this.zone.run(() => {
+      this.splitPane.onContainerResize(container);
+      this.cdr.markForCheck();
+    }));
+    this.splitResize.observe(container);
+  }
+
   ngOnDestroy() {
+    this.splitResize?.disconnect();
     this.diagnostics.info("RawRequest App Destroyed / Shutting Down");
     this.keyboardShortcuts.unregisterMany(this.SHORTCUT_IDS);
     this.destroy$.next();
@@ -196,11 +212,6 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   // --- Split pane HostListeners ---
-
-  @HostListener("window:resize")
-  onWindowResize() {
-    this.splitPane.onWindowResize(this.mainSplitEl?.nativeElement);
-  }
 
   @HostListener("document:mousemove", ["$event"])
   onDocumentMouseMove(event: MouseEvent) {

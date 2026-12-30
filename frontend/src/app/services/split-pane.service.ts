@@ -31,15 +31,15 @@ export class SplitPaneService {
     }
   }
 
-  refreshSplitLayoutState(): void {
-    this.isSplitLayout =
-      typeof window !== 'undefined' &&
-      window.innerWidth >= SPLIT_LAYOUT_BREAKPOINT_PX;
+  /** Goes by the panes' own container, because the sidebar takes part of the window. */
+  refreshSplitLayoutState(container?: HTMLElement): void {
+    const width = container?.getBoundingClientRect().width ?? window.innerWidth;
+    this.isSplitLayout = width >= SPLIT_LAYOUT_BREAKPOINT_PX;
     this.splitGridTemplateColumns = this.computeGridTemplate();
   }
 
-  onWindowResize(container: HTMLElement | undefined): void {
-    this.refreshSplitLayoutState();
+  onContainerResize(container: HTMLElement | undefined): void {
+    this.refreshSplitLayoutState(container);
     this.clampSplitWidthToContainer(container);
   }
 

@@ -92,29 +92,21 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--rr-space-4);
   height: 100%;
 }
 
-@media (min-width: 1024px) {
-  .rr-split {
-    gap: 0;
-  }
+.rr-split--row {
+  gap: 0;
 }
 
 .rr-split__separator {
-  display: none;
-}
-
-@media (min-width: 1024px) {
-  .rr-split__separator {
-    display: flex;
-    align-items: stretch;
-    justify-content: center;
-    cursor: col-resize;
-    user-select: none;
-  }
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  cursor: col-resize;
+  user-select: none;
 }
 
 .rr-split__separator-handle {
@@ -154,17 +146,15 @@
 }
 
 // Without room for two columns, the panes share the height instead.
-@media (max-width: 1023px) {
-  .rr-split > .rr-main-pane {
-    height: max(200px, calc((100vh - 74px - max(28px, var(--rr-console-offset, 0px))) / 2));
-  }
+.rr-split:not(.rr-split--row) > .rr-main-pane {
+  height: max(200px, calc((100vh - 74px - max(28px, var(--rr-console-offset, 0px))) / 2));
 }
 
-@media (min-width: 1024px) {
-  .rr-main-pane--left {
+.rr-split--row {
+  > .rr-main-pane--left {
     padding-right: 8px;
   }
-  .rr-main-pane--right {
+  > .rr-main-pane--right {
     padding-left: 8px;
   }
 }
