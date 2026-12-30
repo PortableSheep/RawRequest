@@ -3,6 +3,7 @@ package parsehttp
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"regexp"
 	"sort"
@@ -344,9 +345,24 @@ func updateBlock(lines []string, req RequestData) ([]string, error) {
 	return out, nil
 }
 
+// Files is where .http files are read and written, so that a host can keep
+// edits inside one folder.
+type Files interface {
+	ReadFile(path string) ([]byte, error)
+	WriteFile(path string, data []byte, mode os.FileMode) error
+}
+
+// Disk is Files without restrictions.
+type Disk struct{}
+
+func (Disk) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
+func (Disk) WriteFile(path string, data []byte, mode os.FileMode) error {
+	return os.WriteFile(path, data, mode)
+}
+
 // editFile rewrites a file through edit, keeping its line-ending style.
-func editFile(filePath string, edit func(content string) (string, error)) error {
-	data, err := os.ReadFile(filePath)
+func editFile(files Files, filePath string, edit func(content string) (string, error)) error {
+	data, err := files.ReadFile(filePath)
 	if err != nil {
 		return err
 	}
@@ -358,7 +374,7 @@ func editFile(filePath string, edit func(content string) (string, error)) error 
 	if crlf {
 		content = strings.ReplaceAll(content, "\n", "\r\n")
 	}
-	return os.WriteFile(filePath, []byte(content), 0o644)
+	return files.WriteFile(filePath, []byte(content), 0o644)
 }
 
 func updateContent(content, name string, req RequestData) (updated string, found bool, err error) {
@@ -378,14 +394,14 @@ func updateContent(content, name string, req RequestData) (updated string, found
 }
 
 // WriteRequestToFile appends a new request or updates an existing one in a .http file.
-func WriteRequestToFile(filePath string, req RequestData) error {
+func WriteRequestToFile(files Files, filePath string, req RequestData) error {
 	if err := req.checkText(); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filePath); os.IsNotExist(err) {
-		return os.WriteFile(filePath, []byte(FormatRequest(req, nil)), 0o644)
+	if _, err := files.ReadFile(filePath); errors.Is(err, fs.ErrNotExist) {
+		return files.WriteFile(filePath, []byte(FormatRequest(req, nil)), 0o644)
 	}
-	return editFile(filePath, func(content string) (string, error) {
+	return editFile(files, filePath, func(content string) (string, error) {
 		updated, found, err := updateContent(content, req.Name, req)
 		if found || err != nil {
 			return updated, err
@@ -398,11 +414,11 @@ func WriteRequestToFile(filePath string, req RequestData) error {
 }
 
 // UpdateRequestInFile updates an existing request in a .http file by name.
-func UpdateRequestInFile(filePath string, name string, req RequestData) error {
+func UpdateRequestInFile(files Files, filePath string, name string, req RequestData) error {
 	if err := req.checkText(); err != nil {
 		return err
 	}
-	return editFile(filePath, func(content string) (string, error) {
+	return editFile(files, filePath, func(content string) (string, error) {
 		updated, found, err := updateContent(content, name, req)
 		if err == nil && !found {
 			err = fmt.Errorf("request with name '%s' not found in file", name)
@@ -412,11 +428,11 @@ func UpdateRequestInFile(filePath string, name string, req RequestData) error {
 }
 
 // SaveVariableInFile adds or updates a variable definition in a .http file.
-func SaveVariableInFile(filePath string, key string, value string, environment string) error {
+func SaveVariableInFile(files Files, filePath string, key string, value string, environment string) error {
 	value = oneLine(value)
-	contentBytes, err := os.ReadFile(filePath)
+	contentBytes, err := files.ReadFile(filePath)
 	if err != nil {
-		if !os.IsNotExist(err) {
+		if !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		var varLine string
@@ -425,7 +441,7 @@ func SaveVariableInFile(filePath string, key string, value string, environment s
 		} else {
 			varLine = fmt.Sprintf("@%s = %s\n", key, value)
 		}
-		return os.WriteFile(filePath, []byte(varLine), 0644)
+		return files.WriteFile(filePath, []byte(varLine), 0644)
 	}
 
 	content := string(contentBytes)
@@ -456,7 +472,7 @@ func SaveVariableInFile(filePath string, key string, value string, environment s
 
 	if targetIdx != -1 {
 		lines[targetIdx] = newline
-		return os.WriteFile(filePath, []byte(strings.Join(lines, "\n")), 0644)
+		return files.WriteFile(filePath, []byte(strings.Join(lines, "\n")), 0644)
 	}
 
 	lastVarIdx := findLastVariableLine(lines)
@@ -474,7 +490,7 @@ func SaveVariableInFile(filePath string, key string, value string, environment s
 		newLines = append(newLines, lines...)
 	}
 
-	return os.WriteFile(filePath, []byte(strings.Join(newLines, "\n")), 0644)
+	return files.WriteFile(filePath, []byte(strings.Join(newLines, "\n")), 0644)
 }
 
 func findLastVariableLine(lines []string) int {

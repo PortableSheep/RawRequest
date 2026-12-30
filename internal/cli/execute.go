@@ -137,7 +137,10 @@ func (r *Runner) executeRequest(req Request, responses map[string]map[string]int
 	result.Timing = TimingInfo(out.Timing)
 	result.Size = out.Size
 	result.Headers = out.ResponseHeaders
-	result.Redirects = out.Redirects
+	for _, hop := range out.Redirects {
+		hop.URL = r.Redact(hop.URL)
+		result.Redirects = append(result.Redirects, hop)
+	}
 	result.rawBody = out.ExecuteOutput.Body
 	result.ContentType = out.ResponseHeaders["content-type"]
 	result.IsBinary = hcl.IsBinaryContentType(result.ContentType) || hcl.IsBinaryBody(result.rawBody)
@@ -176,7 +179,7 @@ func (r *Runner) resolveRequest(req Request, resolve func(string) string) engine
 		in.Headers[k] = resolve(v)
 	}
 	in.Options = req.Options.MapStrings(resolve)
-	in.Options.BaseDir = r.baseDir
+	in.Options.BaseDir, in.Options.ReadFile = r.baseDir, r.transport.Options.ReadFile
 	if req.Timeout > 0 {
 		in.Options.Timeout = req.Timeout
 	}
@@ -283,6 +286,12 @@ func (r *Runner) RedactResult(result ResponseResult) ResponseResult {
 		headers[k] = r.Redact(v)
 	}
 	result.Headers = headers
+	// A new slice, because the caller may still show the original.
+	assertions := append([]sr.AssertionResult(nil), result.Assertions...)
+	for i := range assertions {
+		assertions[i].Message = r.Redact(assertions[i].Message)
+	}
+	result.Assertions = assertions
 	return result
 }
 

@@ -18,7 +18,7 @@
             <div>
               <span
                 class="rr-status"
-                [class.rr-status--success]="item()!.status >= 200 && item()!.status < 300"
+                [class.rr-status--success]="item()!.status === 101 || (item()!.status >= 200 && item()!.status < 300)"
                 [class.rr-status--warning]="item()!.status >= 300 && item()!.status < 400"
                 [class.rr-status--error]="item()!.status >= 400 || item()!.status === 0"
                 [class.rr-status--neutral]="item()!.status < 200 && item()!.status !== 0"

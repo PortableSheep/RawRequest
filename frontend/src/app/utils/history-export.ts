@@ -18,8 +18,14 @@ export function getRequestPreviewFromHistory(item: HistoryItem): RequestPreview 
   };
 }
 
-function maskedHeaders(preview: RequestPreview): { [key: string]: string } {
-  return maskHeaderValues(preview.headers || {}, preview.sensitiveHeaderKeys || []);
+function maskedHeaders(preview: RequestPreview): Array<[string, string]> {
+  return headerLines(maskHeaderValues(preview.headers || {}, preview.sensitiveHeaderKeys || []));
+}
+
+/** One entry per header line. Repeated headers are stored joined with newlines. */
+export function headerLines(headers: { [key: string]: string } | undefined): Array<[string, string]> {
+  return Object.entries(headers ?? {}).flatMap(([name, value]) =>
+    String(value).split(/\r?\n/).map((line): [string, string] => [name, line]));
 }
 
 /** Build a `.http` file block for a history entry (secrets stay masked). */
@@ -31,7 +37,7 @@ export function buildHttpBlockFromHistory(item: HistoryItem): string | null {
   const name = (preview.name || '').trim();
   lines.push(`### ${name || 'Request from history'}`);
   lines.push(`${preview.method} ${preview.url}`);
-  for (const [key, value] of Object.entries(maskedHeaders(preview))) {
+  for (const [key, value] of maskedHeaders(preview)) {
     lines.push(`${key}: ${value}`);
   }
   if (preview.body) {
@@ -52,11 +58,12 @@ export function buildCurlFromHistory(item: HistoryItem): string | null {
   if (!preview) return null;
 
   const parts: string[] = ['curl', '-X', preview.method, shellQuote(preview.url)];
-  for (const [key, value] of Object.entries(maskedHeaders(preview))) {
+  for (const [key, value] of maskedHeaders(preview)) {
     parts.push('-H', shellQuote(`${key}: ${value}`));
   }
   if (preview.body) {
-    parts.push('--data', shellQuote(preview.body));
+    // Unlike --data, --data-raw does not read a file when the body starts with @.
+    parts.push('--data-raw', shellQuote(preview.body));
   }
   return parts.join(' ');
 }

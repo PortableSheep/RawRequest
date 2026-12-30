@@ -58,6 +58,20 @@ describe('file-tabs-storage', () => {
     expect(saved[2].responseData).toEqual({});
   });
 
+  it('never stores the responses of @no-history runs', () => {
+    const response: ResponseData = { status: 200, statusText: 'OK', headers: {}, body: 'private', responseTime: 1 };
+    const request = { method: 'GET', url: '/', headers: {} };
+    const file: FileTab = {
+      id: 'f', name: 'f', content: '', requests: [request, request, { ...request, noHistory: true }], environments: {}, variables: {},
+      responseData: { 0: { ...response, body: 'public' }, 1: { ...response, noHistory: true }, 2: response }, groups: []
+    };
+    const setItem = vi.fn();
+    saveFileTabsToStorage('k', [file], { getItem: () => null, setItem });
+    expect(setItem.mock.calls[0][1]).not.toContain('private');
+    expect(Object.keys(JSON.parse(setItem.mock.calls[0][1])[0].responseData)).toEqual(['0']);
+    expect(file.responseData[1].body).toBe('private');
+  });
+
   it('loads empty array when missing', () => {
     const storage = { getItem: () => null, setItem: () => {} };
     expect(loadFileTabsFromStorage('k', storage)).toEqual([]);

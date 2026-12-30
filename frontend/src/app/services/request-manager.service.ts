@@ -70,6 +70,7 @@ export class RequestManagerService {
     } catch (error) {
       response = buildFailureResponse(error, request);
       if ((error as { mockOffline?: boolean })?.mockOffline) response = explainMockServerOffline(response, request.url);
+      if (request.noHistory) response.noHistory = true;
       this.storeResponse(file.id, requestIndex, response);
     }
 
@@ -96,9 +97,11 @@ export class RequestManagerService {
     }
 
     const chainItems = buildChainItems(entries, requestIndex);
-    const response: ResponseData = { ...primary.response, chainItems };
+    // One private step makes the whole chain private: later steps can echo it.
+    const noHistory = entries.some((entry) => !!entry.request.noHistory);
+    const response: ResponseData = { ...primary.response, chainItems, ...(noHistory ? { noHistory } : {}) };
     this.storeResponse(file.id, requestIndex, response);
-    await this.pushHistory(file, primary.request, response, entries.some((entry) => !!entry.request.noHistory));
+    await this.pushHistory(file, primary.request, response, noHistory);
 
     if (entries.length > 1) {
       const totalTime = entries.reduce((sum, entry) => sum + entry.response.responseTime, 0);
@@ -125,6 +128,7 @@ export class RequestManagerService {
       url: request.url,
       name: request.name
     });
+    if (request.noHistory) response.noHistory = true;
     this.storeResponse(file.id, requestIndex, response);
     await this.pushHistory(file, { ...request, method: `${request.method} (Load Test)` }, response, !!request.noHistory);
     this.notificationService.notifyLoadTestComplete(

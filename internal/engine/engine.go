@@ -17,6 +17,8 @@ type StreamMessage struct {
 	Kind string `json:"kind"` // open | in | out | chunk | close
 	Data string `json:"data"`
 	Time string `json:"time"`
+	// Interactive marks the "open" of a connection that accepts messages.
+	Interactive bool `json:"interactive,omitempty"`
 }
 
 // Input describes one request after variable resolution.
@@ -90,6 +92,17 @@ func Do(ctx context.Context, in Input) (Output, error) {
 	return doHTTP(ctx, in)
 }
 
+// checkHop limits redirects and applies CheckURL to each one.
+func (in Input) checkHop(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if in.CheckURL != nil {
+		return in.CheckURL(req.URL)
+	}
+	return nil
+}
+
 func createErr(err error) error {
 	return &hcl.ExecuteError{Stage: hcl.StageCreateRequest, Err: err}
 }
@@ -119,7 +132,7 @@ func doHTTP(ctx context.Context, in Input) (Output, error) {
 
 	rt := in.Transport
 	if rt == nil {
-		if rt, err = NewTransport(in.Options); err != nil {
+		if rt, err = newTransport(in); err != nil {
 			return out, createErr(err)
 		}
 		defer rt.CloseIdleConnections()
@@ -133,13 +146,8 @@ func doHTTP(ctx context.Context, in Input) (Output, error) {
 		if in.Options.NoRedirect {
 			return http.ErrUseLastResponse
 		}
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
-		if in.CheckURL != nil {
-			if err := in.CheckURL(req.URL); err != nil {
-				return err
-			}
+		if err := in.checkHop(req, via); err != nil {
+			return err
 		}
 		// net/http drops Authorization across hosts; do the same for API keys.
 		if req.URL.Host != via[0].URL.Host {

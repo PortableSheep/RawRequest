@@ -2,6 +2,7 @@ package importers
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -10,10 +11,12 @@ type openAPI struct {
 	*document
 	root     object
 	declared map[string]bool
+	baseURL  string            // value of {{baseUrl}}
+	bases    map[string]string // other server addresses and their variables
 }
 
 func readOpenAPI(root object) *document {
-	o := &openAPI{document: &document{Source: "OpenAPI", Title: root.obj("info").str("title")}, root: root, declared: map[string]bool{}}
+	o := &openAPI{document: &document{Source: "OpenAPI", Title: root.obj("info").str("title")}, root: root, declared: map[string]bool{}, bases: map[string]string{}}
 	o.servers()
 	paths := root.obj("paths")
 	// Group by tag, but keep each path's operations together.
@@ -34,16 +37,7 @@ func readOpenAPI(root object) *document {
 }
 
 func (o *openAPI) servers() {
-	var urls []pair // name, url
-	for _, server := range o.root.objects("servers") {
-		url := server.str("url")
-		for name, spec := range server.obj("variables") {
-			if v, ok := asObject(spec); ok {
-				url = strings.ReplaceAll(url, "{"+name+"}", v.str("default"))
-			}
-		}
-		urls = append(urls, pair{server.str("description"), url})
-	}
+	urls := serverURLs(o.root)                  // name, url
 	if host := o.root.str("host"); host != "" { // Swagger 2
 		scheme := "https"
 		if schemes := o.root.list("schemes"); len(schemes) > 0 && !strings.Contains(joined(o.root["schemes"], ","), "https") {
@@ -57,7 +51,8 @@ func (o *openAPI) servers() {
 	if len(urls) == 0 {
 		urls = []pair{{"", "http://localhost"}}
 	}
-	o.Vars = append(o.Vars, pair{"baseUrl", strings.TrimSuffix(urls[0].Value, "/")})
+	o.baseURL = strings.TrimSuffix(urls[0].Value, "/")
+	o.Vars = append(o.Vars, pair{"baseUrl", o.baseURL})
 	if len(urls) > 1 {
 		for i, u := range urls {
 			name := u.Key
@@ -67,6 +62,55 @@ func (o *openAPI) servers() {
 			o.Envs = append(o.Envs, environment{Name: name, Vars: []pair{{"baseUrl", strings.TrimSuffix(u.Value, "/")}}})
 		}
 	}
+}
+
+func serverURLs(owner object) []pair {
+	var urls []pair
+	for _, server := range owner.objects("servers") {
+		url := server.str("url")
+		for name, spec := range server.obj("variables") {
+			if v, ok := asObject(spec); ok {
+				url = strings.ReplaceAll(url, "{"+name+"}", v.str("default"))
+			}
+		}
+		urls = append(urls, pair{server.str("description"), url})
+	}
+	return urls
+}
+
+// base returns the placeholder for an operation's server. Servers listed on
+// the operation win over the path's, which win over the description's.
+func (o *openAPI) base(path string, item, op object) string {
+	servers := serverURLs(op)
+	if len(servers) == 0 {
+		servers = serverURLs(item)
+	}
+	if len(servers) == 0 {
+		return "{{baseUrl}}"
+	}
+	if len(servers) > 1 {
+		o.warn("%s lists several servers of its own; only the first is used.", path)
+	}
+	address := servers[0].Value
+	if root, err := url.Parse(o.baseURL); err == nil {
+		if ref, err := url.Parse(address); err == nil && !ref.IsAbs() {
+			address = root.ResolveReference(ref).String()
+		}
+	}
+	address = strings.TrimSuffix(address, "/")
+	if address == o.baseURL {
+		return "{{baseUrl}}"
+	}
+	name, known := o.bases[address]
+	if !known {
+		name = fmt.Sprintf("baseUrl%d", len(o.bases)+2)
+		o.bases[address] = name
+		o.Vars = append(o.Vars, pair{name, address})
+		if len(o.Envs) > 0 {
+			o.warn("@%s is the same in every environment, because %s has its own server.", name, path)
+		}
+	}
+	return "{{" + name + "}}"
 }
 
 // resolve follows local $ref pointers.
@@ -102,7 +146,7 @@ func (o *openAPI) operation(path, method string, item, op object) request {
 	if note := op.str("description"); note != "" && note != r.Name {
 		r.Comments = append(r.Comments, note)
 	}
-	r.URL = "{{baseUrl}}" + strings.NewReplacer("{", "{{", "}", "}}").Replace(path)
+	r.URL = o.base(path, item, op) + strings.NewReplacer("{", "{{", "}", "}}").Replace(path)
 
 	var query, form, optional []pair
 	var cookies []string
@@ -149,7 +193,7 @@ func (o *openAPI) operation(path, method string, item, op object) request {
 		r.Comments = append(r.Comments, "Optional query parameters: "+strings.Join(names, "&"))
 	}
 	if len(cookies) > 0 {
-		r.Headers = append(r.Headers, pair{"Cookie", strings.Join(cookies, "; ")})
+		r.addCookie(strings.Join(cookies, "; "))
 	}
 	if form != nil {
 		if strings.Contains(joined(op["consumes"], ","), "multipart") {
@@ -164,6 +208,17 @@ func (o *openAPI) operation(path, method string, item, op object) request {
 	}
 	o.security(&r, op)
 	return r
+}
+
+// addCookie extends the request's Cookie header.
+func (r *request) addCookie(cookie string) {
+	for i, h := range r.Headers {
+		if strings.EqualFold(h.Key, "Cookie") {
+			r.Headers[i].Value += "; " + cookie
+			return
+		}
+	}
+	r.Headers = append(r.Headers, pair{"Cookie", cookie})
 }
 
 func formParts(fields []pair) []formPart {
@@ -356,6 +411,11 @@ func (o *openAPI) security(r *request, op object) {
 		case "digest":
 			r.Auth = []string{"digest", "{{username}}", "{{password}}"}
 		case "apikey":
+			if scheme.str("in") == "cookie" {
+				r.addCookie(scheme.str("name") + "={{apiKey}}")
+				o.warn("Requests need credentials: define {{apiKey}}, which they send as a cookie, or replace it with {{secret:name}}.")
+				return
+			}
 			r.Auth = []string{"apikey", scheme.str("name"), "{{apiKey}}"}
 			if scheme.str("in") == "query" {
 				r.Auth = append(r.Auth, "query")

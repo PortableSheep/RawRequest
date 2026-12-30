@@ -33,6 +33,8 @@ export class ConfirmDialogService {
   readonly current = this.pending.asReadonly();
 
   ask(request: ConfirmDialogRequest): Promise<ConfirmDialogResult> {
+    // Only one dialog fits. Whoever asked first must still get an answer.
+    this.resolve('cancel');
     return new Promise((resolve) => {
       this.pending.set({ ...request, resolve });
     });

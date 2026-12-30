@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -47,7 +46,7 @@ func fileReference(line string) (string, bool) {
 }
 
 func readRef(path string, opts Options) (string, error) {
-	data, err := os.ReadFile(opts.path(path))
+	data, err := opts.read(path)
 	if err != nil {
 		return "", fmt.Errorf("cannot read body file: %w", err)
 	}

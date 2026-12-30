@@ -24,6 +24,15 @@ describe('ConfirmDialogService', () => {
     await expect(promise).resolves.toBe('extra');
   });
 
+  it('answers a dialog that is replaced by another', async () => {
+    const first = service.ask({ title: 'first', message: 'm' });
+    const second = service.ask({ title: 'second', message: 'm' });
+    await expect(first).resolves.toBe('cancel');
+    expect(service.current()?.title).toBe('second');
+    service.resolve('confirm');
+    await expect(second).resolves.toBe('confirm');
+  });
+
   it('resolves cancel when dismissed', async () => {
     const promise = service.ask({ title: 't', message: 'm' });
     service.resolve('cancel');

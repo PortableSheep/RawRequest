@@ -6,6 +6,7 @@ package engine
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 )
 
@@ -26,6 +27,9 @@ type Options struct {
 	Auth []string `json:"auth,omitempty"`
 	// BaseDir anchors relative file references (the .http file's directory).
 	BaseDir string `json:"baseDir,omitempty"`
+	// ReadFile replaces os.ReadFile for every file a request refers to, so a
+	// host can restrict which files may be sent. Nil allows any file.
+	ReadFile func(path string) ([]byte, error) `json:"-"`
 }
 
 // OptionsFromAny converts a decoded JSON options object into Options. Unknown
@@ -55,6 +59,14 @@ func (o Options) MapStrings(fn func(string) string) Options {
 		}
 	}
 	return out
+}
+
+// read loads a file named in a request.
+func (o Options) read(p string) ([]byte, error) {
+	if o.ReadFile != nil {
+		return o.ReadFile(o.path(p))
+	}
+	return os.ReadFile(o.path(p))
 }
 
 func (o Options) path(p string) string {

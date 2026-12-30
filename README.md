@@ -286,8 +286,11 @@ Add the following stdio configurations to your AI client's configuration file:
 }
 ```
 
-Only `.http` files inside `--workspace` can be read or changed. Add
-`--allow-host api.example.com` (repeatable) to limit where requests may go.
+Only `.http` files inside `--workspace` can be read or changed, and requests can
+only send body, certificate and `.proto` files from there. Add
+`--allow-host api.example.com` (repeatable) to limit where requests may go. It
+covers redirects, token addresses and `@proxy`, but not a proxy set in the
+environment that started the server.
 
 ### 2. Available Stdio AI Tools
 Once configured, the AI assistant can naturally invoke these tools:

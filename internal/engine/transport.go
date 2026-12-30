@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"time"
 
 	hcl "rawrequest/internal/httpclientlogic"
@@ -29,6 +28,20 @@ func (s *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 func (s *Transport) CloseIdleConnections() {
 	s.verified.CloseIdleConnections()
 	s.local.CloseIdleConnections()
+}
+
+// newTransport builds the transport for one request. A proxy named in the
+// request is a destination like any other, so CheckURL can veto it. A proxy
+// from the environment was chosen by whoever started the program.
+func newTransport(in Input) (*Transport, error) {
+	if in.CheckURL != nil && in.Options.Proxy != "" {
+		if u, err := url.Parse(in.Options.Proxy); err == nil && u.Host != "" {
+			if err := in.CheckURL(u); err != nil {
+				return nil, fmt.Errorf("@proxy: %w", err)
+			}
+		}
+	}
+	return NewTransport(in.Options)
 }
 
 // NewTransport applies the TLS and proxy settings in opts.
@@ -66,7 +79,7 @@ func proxyFunc(raw string) (func(*http.Request) (*url.URL, error), error) {
 func tlsConfig(opts Options) (*tls.Config, error) {
 	cfg := &tls.Config{InsecureSkipVerify: opts.Insecure}
 	if opts.CA != "" {
-		pem, err := os.ReadFile(opts.path(opts.CA))
+		pem, err := opts.read(opts.CA)
 		if err != nil {
 			return nil, fmt.Errorf("cannot read @ca file: %w", err)
 		}
@@ -84,7 +97,15 @@ func tlsConfig(opts Options) (*tls.Config, error) {
 		if key == "" {
 			key = opts.Cert // a combined PEM holds both
 		}
-		cert, err := tls.LoadX509KeyPair(opts.path(opts.Cert), opts.path(key))
+		certPEM, err := opts.read(opts.Cert)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read @cert file: %w", err)
+		}
+		keyPEM, err := opts.read(key)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read @cert key file: %w", err)
+		}
+		cert, err := tls.X509KeyPair(certPEM, keyPEM)
 		if err != nil {
 			return nil, fmt.Errorf("cannot load @cert: %w", err)
 		}

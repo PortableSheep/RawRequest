@@ -78,6 +78,8 @@ export interface StreamMessage {
   kind: 'open' | 'in' | 'out' | 'chunk' | 'close';
   data: string;
   time: string;
+  /** On "open": the connection accepts messages. */
+  interactive?: boolean;
 }
 
 export interface CookieInfo {
@@ -241,6 +243,8 @@ export interface ResponseData {
   /** Not sent, because a request it depends on failed. */
   skipped?: boolean;
   cancelled?: boolean;
+  /** From a run with a @no-history request: show it, but never write it to disk. */
+  noHistory?: boolean;
 }
 
 export interface FileTab {

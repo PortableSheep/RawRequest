@@ -140,14 +140,25 @@ func (r *Runner) SetEnvVars(vars map[string]string) { r.envVars = vars }
 func (r *Runner) SetVariable(key, value string) {
 	r.variables[key] = value
 	delete(r.scriptSet, key)
+	delete(r.assigned, key)
 }
 
 func (r *Runner) setFromScript(key, value string) {
 	r.variables[key] = value
 	r.scriptSet[key] = true
+	r.assigned[key] = true
 }
 
-// ScriptVariables returns the variables scripts assigned during this run.
+// AssignedVariables returns the variables scripts assigned during this run.
+func (r *Runner) AssignedVariables() map[string]string {
+	out := make(map[string]string, len(r.assigned))
+	for k := range r.assigned {
+		out[k] = r.variables[k]
+	}
+	return out
+}
+
+// ScriptVariables returns every script-set variable, restored ones included.
 func (r *Runner) ScriptVariables() map[string]string {
 	out := make(map[string]string, len(r.scriptSet))
 	for k := range r.scriptSet {
@@ -160,7 +171,8 @@ func (r *Runner) ScriptVariables() map[string]string {
 // They stay literal, as if set during this run.
 func (r *Runner) RestoreScriptVariables(vars map[string]string) {
 	for k, v := range vars {
-		r.setFromScript(k, v)
+		r.variables[k] = v
+		r.scriptSet[k] = true
 	}
 }
 

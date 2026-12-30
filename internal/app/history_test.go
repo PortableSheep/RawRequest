@@ -168,8 +168,10 @@ func TestSanitizeFileID(t *testing.T) {
 }
 
 func TestClearFileHistory(t *testing.T) {
-	app := NewApp()
 	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	app := NewApp()
 
 	// History next to the .http file
 	httpFile := filepath.Join(tmp, "requests.http")
@@ -186,8 +188,6 @@ func TestClearFileHistory(t *testing.T) {
 	if err := os.MkdirAll(runDir, 0755); err != nil {
 		t.Fatalf("failed to create run-location dir: %v", err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(runDir) })
-
 	if err := app.ClearFileHistory("requests", httpFile); err != nil {
 		t.Fatalf("ClearFileHistory returned error: %v", err)
 	}

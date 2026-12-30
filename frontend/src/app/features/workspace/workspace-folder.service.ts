@@ -13,6 +13,7 @@ export class WorkspaceFolderService {
   private readonly bridge = inject(APP_BRIDGE);
   private readonly ws = inject(WorkspaceStateService);
   private readonly onDisk = signal<TreeFile[]>([]);
+  private refreshId = 0;
 
   readonly folder = signal(localStorage.getItem(FOLDER_KEY) ?? '');
   readonly name = computed(() => basename(this.folder()) || this.folder());
@@ -37,6 +38,8 @@ export class WorkspaceFolderService {
   }
 
   closeFolder(): void {
+    this.refreshId++;
+    this.loading.set(false);
     this.folder.set('');
     this.onDisk.set([]);
     this.error.set('');
@@ -45,16 +48,19 @@ export class WorkspaceFolderService {
 
   async refresh(): Promise<void> {
     const folder = this.folder();
-    if (!folder || this.loading()) return;
+    if (!folder) return;
+    // Only the latest refresh may report; an older one can finish after it.
+    const id = ++this.refreshId;
     this.loading.set(true);
     try {
       const files = (await this.bridge.listWorkspace(folder)) ?? [];
-      if (this.folder() === folder) this.onDisk.set(files);
+      if (id !== this.refreshId) return;
+      this.onDisk.set(files);
       this.error.set('');
     } catch (e: any) {
-      this.error.set(`This folder can't be read: ${e?.message || e}`);
+      if (id === this.refreshId) this.error.set(`This folder can't be read: ${e?.message || e}`);
     } finally {
-      this.loading.set(false);
+      if (id === this.refreshId) this.loading.set(false);
     }
   }
 

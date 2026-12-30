@@ -89,6 +89,7 @@ describe('RequestManagerService', () => {
     expect(response.chainItems?.map((c) => [c.label, c.isPrimary])).toEqual([['login', false], ['me', true]]);
     expect(notify.notifyChainComplete).toHaveBeenCalledWith(2, 50, false);
     expect(http.addToHistory.mock.calls[0][3]).toEqual({ noHistory: true });
+    expect(response.noHistory).toBe(true);
   });
 
   it('explains a skipped request', async () => {

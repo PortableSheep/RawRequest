@@ -53,7 +53,7 @@ func doWebSocket(ctx context.Context, in Input) (Output, error) {
 			return out, createErr(err)
 		}
 	}
-	rt, err := NewTransport(in.Options)
+	rt, err := newTransport(in)
 	if err != nil {
 		return out, createErr(err)
 	}
@@ -121,6 +121,7 @@ func doWebSocket(ctx context.Context, in Input) (Output, error) {
 		msg := StreamMessage{Kind: kind, Data: data, Time: time.Now().UTC().Format(time.RFC3339Nano)}
 		transcript = append(transcript, msg)
 		if in.OnStream != nil {
+			msg.Interactive = kind == "open" && in.Outgoing != nil
 			in.OnStream(msg)
 		}
 		out.Size += int64(len(data))

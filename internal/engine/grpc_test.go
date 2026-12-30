@@ -2,7 +2,10 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,5 +39,34 @@ func TestGRPCOverReflection(t *testing.T) {
 	}
 	if _, err := Do(context.Background(), Input{Method: "GRPC", URL: "localhost:1"}); err == nil {
 		t.Fatal("expected an error for a URL without a method")
+	}
+}
+
+func TestProtoFilesAreReadThroughOptions(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"s.proto": "syntax = \"proto3\";\npackage p;\nimport \"m.proto\";\nimport \"google/protobuf/timestamp.proto\";\nservice S { rpc C(M) returns (google.protobuf.Timestamp); }\n",
+		"m.proto": "syntax = \"proto3\";\npackage p;\nmessage M { string a = 1; }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts := Options{Proto: "./s.proto", BaseDir: dir}
+	source, err := protoSource(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.FindSymbol("p.S"); err != nil {
+		t.Error(err)
+	}
+	opts.ReadFile = func(path string) ([]byte, error) {
+		if filepath.Base(path) == "m.proto" {
+			return nil, errors.New("refused")
+		}
+		return os.ReadFile(path)
+	}
+	if _, err := protoSource(opts); err == nil {
+		t.Error("an import was read around ReadFile")
 	}
 }

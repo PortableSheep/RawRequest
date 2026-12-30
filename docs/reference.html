@@ -342,7 +342,7 @@ if (!user) {
             <h2>Model Context Protocol stdio Specification</h2>
             <p>RawRequest implements a direct zero-port Model Context Protocol (MCP) server over standard input/output (stdio), allowing AI assistants to query your workspace.</p>
 
-            <p>Only <code>.http</code> files inside <code>--workspace</code> can be read or changed. Add <code>--allow-host</code> to limit where requests may go.</p>
+            <p>Only <code>.http</code> files inside <code>--workspace</code> can be read or changed, and requests can only send body, certificate and <code>.proto</code> files from there. Add <code>--allow-host</code> to limit where requests may go. It covers redirects, token addresses and <code>@proxy</code>, but not a proxy set in the environment that started the server.</p>
 
             <h3>Exposed stdio AI Tools</h3>
             <ul>

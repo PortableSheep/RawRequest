@@ -22,8 +22,8 @@ ul { padding-left: 1.25rem; }
 </style>
 </head>
 <body>
-<h1>{{if .Totals.Failed}}<span class="failed">{{.Totals.Failed}} failed</span>{{else}}<span class="passed">All passed</span>{{end}}</h1>
-<p class="quiet">{{.Totals.Requests}} requests: {{.Totals.Passed}} passed, {{.Totals.Failed}} failed, {{.Totals.Skipped}} skipped. {{.Totals.Assertions}} assertions, {{.Totals.FailedAssertions}} failed. {{.Date}}</p>
+<h1>{{if .Totals.Failed}}<span class="failed">{{.Totals.Failed}} failed</span>{{else if .Totals.Errors}}<span class="failed">Run incomplete</span>{{else}}<span class="passed">All passed</span>{{end}}</h1>
+<p class="quiet">{{.Totals.Requests}} requests: {{.Totals.Passed}} passed, {{.Totals.Failed}} failed, {{.Totals.Skipped}} skipped. {{if .Totals.Errors}}File errors: {{.Totals.Errors}}. {{end}}{{.Totals.Assertions}} assertions, {{.Totals.FailedAssertions}} failed. {{.Date}}</p>
 {{range .Sections}}
 <h2>{{.Title}}</h2>
 {{if .Error}}<p class="failed">{{.Error}}</p>{{end}}

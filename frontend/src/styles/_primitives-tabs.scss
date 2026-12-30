@@ -106,7 +106,7 @@
   font-size: var(--rr-text-sm, 12px);
 }
 
-/* Unsaved-changes dot: shown in place of the close button, which reappears on hover */
+/* Unsaved-changes dot: shown in place of the close button, which reappears on hover and keyboard focus */
 .rr-tab__dirty-dot {
   width: 7px;
   height: 7px;
@@ -123,11 +123,13 @@
   display: none;
 }
 
-.rr-tab--dirty:hover .rr-tab__link .rr-icon-btn {
+.rr-tab--dirty:hover .rr-tab__link .rr-icon-btn,
+.rr-tab--dirty:focus-within .rr-tab__link .rr-icon-btn {
   display: inline-flex;
 }
 
-.rr-tab--dirty:hover .rr-tab__dirty-dot {
+.rr-tab--dirty:hover .rr-tab__dirty-dot,
+.rr-tab--dirty:focus-within .rr-tab__dirty-dot {
   display: none;
 }
 

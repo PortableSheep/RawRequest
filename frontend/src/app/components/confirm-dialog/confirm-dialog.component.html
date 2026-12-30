@@ -1,6 +1,6 @@
 @if (dialog.current(); as req) {
   <div class="rr-modal-shell">
-    <div class="rr-modal confirm-dialog modal-animated" appFocusTrap role="alertdialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+    <div class="rr-modal confirm-dialog modal-animated" appFocusTrap focusTrapInitialSelector="[autofocus]" role="alertdialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
       <div class="rr-modal__header">
         <h3 id="confirm-dialog-title" class="rr-modal__title">
           @if (req.danger) {

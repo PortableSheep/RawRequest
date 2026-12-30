@@ -33,6 +33,7 @@ type Runner struct {
 	stopOnFailure  bool
 	variables      map[string]string // set at run time; see variables.go
 	scriptSet      map[string]bool   // which of variables came from scripts
+	assigned       map[string]bool   // which of scriptSet this run assigned
 	envVars        map[string]string
 	envProfiles    map[string]map[string]string
 	fileVars       map[string]string
@@ -59,6 +60,7 @@ func NewRunner(opts *Options, version string) *Runner {
 	r := &Runner{
 		variables:    map[string]string{},
 		scriptSet:    map[string]bool{},
+		assigned:     map[string]bool{},
 		envVars:      map[string]string{},
 		responseVars: map[string]string{},
 		usedSecrets:  map[string]bool{},
@@ -288,7 +290,7 @@ func (r *Runner) SetContext(ctx context.Context) { r.ctx = ctx }
 func (r *Runner) SetJar(jar *engine.CookieJar) { r.jar = jar }
 
 // SetTransport installs host-specific hooks (URL checks, live streams, body
-// progress, browser logins). Per-request fields are ignored.
+// progress, browser logins, Options.ReadFile). Per-request fields are ignored.
 func (r *Runner) SetTransport(in engine.Input) { r.transport = in }
 
 // outputResults prints results in the requested format. For OutputJSON, the

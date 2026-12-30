@@ -74,7 +74,7 @@ export function getStatusClassForEntry(entry: ChainEntryPreview): string {
   if (failedTests(entry)) {
     return 'rr-status rr-status--error';
   }
-  if (status >= 200 && status < 300) {
+  if (status === 101 || (status >= 200 && status < 300)) {
     return 'rr-status rr-status--success';
   }
   if (status >= 400 || status === 0) {

@@ -11,8 +11,10 @@ export class LiveSessionService {
   private requestId = '';
 
   readonly messages = signal<StreamMessage[]>([]);
-  /** Messages can be sent: a WebSocket is connected. */
+  /** A WebSocket or streaming response is open. */
   readonly connected = signal(false);
+  /** Messages can be sent too; streaming responses only receive. */
+  readonly canSend = signal(false);
   readonly dropped = signal(0);
   readonly active = computed(() => this.messages().length > 0);
 
@@ -22,8 +24,10 @@ export class LiveSessionService {
         this.reset();
         this.requestId = requestId;
       }
-      if (message.kind === 'open') this.connected.set(true);
-      if (message.kind === 'close') this.connected.set(false);
+      if (message.kind === 'open' || message.kind === 'close') {
+        this.connected.set(message.kind === 'open');
+        this.canSend.set(message.kind === 'open' && !!message.interactive);
+      }
       this.messages.update((list) => {
         const next = [...list, message];
         const extra = next.length - MAX_MESSAGES;
@@ -37,6 +41,7 @@ export class LiveSessionService {
     this.requestId = '';
     this.messages.set([]);
     this.connected.set(false);
+    this.canSend.set(false);
     this.dropped.set(0);
   }
 

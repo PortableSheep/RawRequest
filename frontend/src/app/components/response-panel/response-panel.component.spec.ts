@@ -195,9 +195,17 @@ describe('ResponsePanelComponent', () => {
     expect(reqExec.cancelActiveRequest).toHaveBeenCalled();
   });
 
+  it('has no message box for a stream that only sends', async () => {
+    const { http, fixture } = await setup({ loading: true });
+    http.stream$.next({ requestId: 'r1', kind: 'open', data: '200 OK', time: '2025-01-01T00:00:00Z' });
+    fixture.detectChanges();
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Message to send' })).toBeNull();
+  });
+
   it('shows live messages and sends new ones', async () => {
     const { http, fixture } = await setup({ loading: true });
-    http.stream$.next({ requestId: 'r1', kind: 'open', data: '', time: '2025-01-01T00:00:00Z' });
+    http.stream$.next({ requestId: 'r1', kind: 'open', data: '', time: '2025-01-01T00:00:00Z', interactive: true });
     http.stream$.next({ requestId: 'r1', kind: 'in', data: 'hello', time: '2025-01-01T00:00:01Z' });
     fixture.detectChanges();
     expect(screen.getByText('hello')).toBeTruthy();

@@ -7,7 +7,7 @@ const LABELS: Record<StreamMessage['kind'], string> = {
   open: 'Connected', in: 'Received', out: 'Sent', chunk: 'Data', close: 'Closed',
 };
 
-/** Messages of an open WebSocket or stream, with a box to send more. */
+/** Messages of an open WebSocket or stream, with a box to send more when it accepts them. */
 @Component({
   selector: 'app-live-session',
   imports: [DatePipe],
@@ -26,7 +26,7 @@ const LABELS: Record<StreamMessage['kind'], string> = {
         </li>
       }
     </ol>
-    @if (live.connected()) {
+    @if (live.canSend()) {
       <form class="live__send" (submit)="$event.preventDefault(); send(box)">
         <textarea #box class="live__box" rows="2" aria-label="Message to send" placeholder="Message to send"
           (keydown.enter)="onEnter($event, box)"></textarea>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -633,5 +634,125 @@ func TestResolveFilePathIsConfined(t *testing.T) {
 	}
 	if _, err := ResolveFilePath(dir, "new.http"); err != nil {
 		t.Error(err)
+	}
+}
+
+func callRun(t *testing.T, h *handlers, name string) string {
+	t.Helper()
+	req := mcp.CallToolRequest{}
+	req.Params.Arguments = map[string]interface{}{"file": "a.http", "name": name}
+	res, err := h.handleRunRequest(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Content[0].(mcp.TextContent).Text
+}
+
+func TestBrokenLinkCannotCreateFilesOutside(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	target := filepath.Join(outside, "made.http")
+	if err := os.Symlink(target, filepath.Join(dir, "a.http")); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	h := &handlers{workspace: dir, sessionVars: map[string]string{}}
+	req := mcp.CallToolRequest{}
+	req.Params.Arguments = map[string]interface{}{"file": "a.http", "name": "x", "method": "GET", "url": "https://x.test", "key": "k", "value": "v"}
+	for name, call := range map[string]func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){"create": h.handleCreateRequest, "save": h.handleSaveVariable} {
+		if res, err := call(context.Background(), req); err != nil || !res.IsError {
+			t.Errorf("%s through a broken link: %v %v", name, res, err)
+		}
+	}
+	if _, err := os.Lstat(target); err == nil {
+		t.Error("a file was created outside the workspace")
+	}
+
+	// The same boundary holds for whoever skips the path check.
+	if err := os.WriteFile(target, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, err := root.ReadFile("a.http"); err == nil {
+		t.Error("os.Root followed a link out of the workspace")
+	}
+}
+
+func TestRequestsCannotSendFilesFromOutside(t *testing.T) {
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(data))
+	}))
+	defer srv.Close()
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "work")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(parent, "private.txt")
+	content := "### in\n@name in\nPOST " + srv.URL + "\n\n< ./in.txt\n" +
+		"### up\n@name up\nPOST " + srv.URL + "\n\n< ../private.txt\n" +
+		"### abs\n@name abs\nPOST " + srv.URL + "\n\n< " + outside + "\n" +
+		"### ca\n@name ca\n@ca ../private.txt\nPOST " + srv.URL + "\n"
+	for path, text := range map[string]string{outside: "top secret", filepath.Join(dir, "in.txt"): "fine", filepath.Join(dir, "a.http"): content} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := &handlers{workspace: dir, sessionVars: map[string]string{}}
+	callRun(t, h, "in")
+	for _, name := range []string{"up", "abs", "ca"} {
+		if out := callRun(t, h, name); !strings.Contains(out, "outside the workspace") {
+			t.Errorf("%s: %s", name, out)
+		}
+	}
+	if len(bodies) != 1 || bodies[0] != "fine" {
+		t.Errorf("sent %q", bodies)
+	}
+}
+
+func TestAllowHostCoversProxy(t *testing.T) {
+	hits := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer proxy.Close()
+	path := writeTestFile(t, "### r\n@name r\n@proxy "+proxy.URL+"\nGET http://api.example.com/\n")
+	if err := os.Rename(path, filepath.Join(filepath.Dir(path), "a.http")); err != nil {
+		t.Fatal(err)
+	}
+	h := &handlers{workspace: filepath.Dir(path), sessionVars: map[string]string{}, allowHosts: []string{"api.example.com"}}
+	if out := callRun(t, h, "r"); !strings.Contains(out, "--allow-host") || hits != 0 {
+		t.Errorf("proxy reached %d times: %s", hits, out)
+	}
+	h.allowHosts = append(h.allowHosts, "127.0.0.1")
+	if out := callRun(t, h, "r"); hits != 1 {
+		t.Errorf("an allowed proxy was not used: %s", out)
+	}
+}
+
+func TestRunKeepsOnlyItsOwnAssignments(t *testing.T) {
+	h := &handlers{sessionVars: map[string]string{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		// Another tool call replaces the value while this run is under way.
+		req := mcp.CallToolRequest{}
+		req.Params.Arguments = map[string]interface{}{"key": "token", "value": "new"}
+		_, _ = h.handleSetVariable(context.Background(), req)
+	}))
+	defer srv.Close()
+	path := writeTestFile(t, "### r\n@name r\nGET "+srv.URL+"/{{token}}\n\n> {\n  setVar('seen', 'yes');\n}\n")
+	if err := os.Rename(path, filepath.Join(filepath.Dir(path), "a.http")); err != nil {
+		t.Fatal(err)
+	}
+	h.workspace = filepath.Dir(path)
+	file, err := ResolveFilePath(h.workspace, "a.http")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.scriptVars = map[string]map[string]string{file: {"token": "old"}}
+	callRun(t, h, "r")
+	if vars := h.scriptVars[file]; len(vars) != 1 || vars["seen"] != "yes" {
+		t.Errorf("kept %v", vars)
 	}
 }

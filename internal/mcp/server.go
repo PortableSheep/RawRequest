@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 
@@ -91,6 +90,9 @@ type handlers struct {
 	scriptVars  map[string]map[string]string // set by scripts, per .http file
 	jar         *engine.CookieJar
 }
+
+// files limits file access to the workspace.
+func (h *handlers) files() workspaceFiles { return workspaceFiles(h.workspace) }
 
 // checkURL enforces --allow-host.
 func (h *handlers) checkURL(u *url.URL) error {
@@ -315,7 +317,7 @@ func (h *handlers) handleListFiles(_ context.Context, _ mcp.CallToolRequest) (*m
 		if err != nil {
 			continue
 		}
-		content, err := os.ReadFile(absPath)
+		content, err := h.files().ReadFile(absPath)
 		if err != nil {
 			continue
 		}
@@ -346,7 +348,7 @@ func (h *handlers) handleListRequests(_ context.Context, req mcp.CallToolRequest
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	content, err := os.ReadFile(file)
+	content, err := h.files().ReadFile(file)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Error reading file: %s", err)), nil
 	}
@@ -376,7 +378,7 @@ func (h *handlers) handleRunRequest(ctx context.Context, req mcp.CallToolRequest
 		env = "default"
 	}
 
-	content, err := os.ReadFile(file)
+	content, err := h.files().ReadFile(file)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Error reading file: %s", err)), nil
 	}
@@ -397,7 +399,12 @@ func (h *handlers) handleRunRequest(ctx context.Context, req mcp.CallToolRequest
 	h.mu.Unlock()
 	runner.SetContext(ctx)
 	runner.LoadFile(parsed)
-	runner.SetTransport(engine.Input{CheckURL: h.checkURL})
+	runner.SetTransport(engine.Input{
+		CheckURL: h.checkURL,
+		// Bodies, certificates and .proto files too: a request must not be a
+		// way to send files from elsewhere on this computer.
+		Options: engine.Options{ReadFile: h.files().ReadFile},
+	})
 	if h.jar != nil {
 		runner.SetJar(h.jar)
 	}
@@ -414,12 +421,17 @@ func (h *handlers) handleRunRequest(ctx context.Context, req mcp.CallToolRequest
 	}
 
 	// Values captured by scripts stay with the file whose script set them.
+	// Only this run's own assignments: another call may have changed or
+	// replaced the rest while this one was running.
 	h.mu.Lock()
-	if vars := runner.ScriptVariables(); len(vars) > 0 {
+	for key, value := range runner.AssignedVariables() {
 		if h.scriptVars == nil {
 			h.scriptVars = map[string]map[string]string{}
 		}
-		h.scriptVars[file] = vars
+		if h.scriptVars[file] == nil {
+			h.scriptVars[file] = map[string]string{}
+		}
+		h.scriptVars[file][key] = value
 	}
 	h.mu.Unlock()
 
@@ -448,7 +460,7 @@ func (h *handlers) handleListEnvironments(_ context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	content, err := os.ReadFile(file)
+	content, err := h.files().ReadFile(file)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Error reading file: %s", err)), nil
 	}
@@ -587,7 +599,7 @@ func (h *handlers) handleCreateRequest(_ context.Context, req mcp.CallToolReques
 		Timeout:    timeout * 1000,
 	}
 
-	err = parsehttp.WriteRequestToFile(file, reqData)
+	err = parsehttp.WriteRequestToFile(h.files(), file, reqData)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Failed to write request: %s", err)), nil
 	}
@@ -658,7 +670,7 @@ func (h *handlers) handleUpdateRequest(_ context.Context, req mcp.CallToolReques
 		Timeout:    timeout * 1000,
 	}
 
-	err = parsehttp.UpdateRequestInFile(file, name, reqData)
+	err = parsehttp.UpdateRequestInFile(h.files(), file, name, reqData)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Failed to update request: %s", err)), nil
 	}
@@ -688,7 +700,7 @@ func (h *handlers) handleSaveVariable(_ context.Context, req mcp.CallToolRequest
 	}
 	environment := req.GetString("environment", "")
 
-	err = parsehttp.SaveVariableInFile(file, key, value, environment)
+	err = parsehttp.SaveVariableInFile(h.files(), file, key, value, environment)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Failed to save variable: %s", err)), nil
 	}

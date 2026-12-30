@@ -38,6 +38,8 @@ export function saveFileTabsToStorage(
     const { savedContent: _savedContent, sessionVariables: _session, ...rest } = file;
     const responseData: FileTab['responseData'] = {};
     for (const [index, response] of Object.entries(file.responseData)) {
+      // The request check also drops responses stored before they were marked.
+      if (response.noHistory || file.requests?.[Number(index)]?.noHistory) continue;
       const size = (response.body?.length ?? 0) + (response.requestPreview?.body?.length ?? 0)
         + (response.chainItems ?? []).reduce((total, entry) =>
           total + (entry.response?.body.length ?? 0) + (entry.request.body?.length ?? 0), 0);

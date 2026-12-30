@@ -332,13 +332,15 @@ func (r ResponseResult) label() string {
 	return r.Method + " " + r.URL
 }
 
-type totals struct{ Requests, Passed, Failed, Skipped, Assertions, FailedAssertions int }
+// totals counts requests and assertions. Errors counts files whose run could
+// not start or finish, which are not requests.
+type totals struct{ Requests, Passed, Failed, Skipped, Assertions, FailedAssertions, Errors int }
 
 func count(runs []fileRun) totals {
 	var t totals
 	for _, run := range runs {
 		if run.Error != "" {
-			t.Failed++
+			t.Errors++
 		}
 		for _, r := range run.Results {
 			t.Requests++
@@ -359,6 +361,10 @@ func count(runs []fileRun) totals {
 
 func summarize(runs []fileRun, took time.Duration) string {
 	t := count(runs)
-	return fmt.Sprintf("%d requests: %d passed, %d failed, %d skipped. Assertions: %d passed, %d failed. Took %s.",
-		t.Requests, t.Passed, t.Failed, t.Skipped, t.Assertions-t.FailedAssertions, t.FailedAssertions, took.Round(time.Millisecond))
+	problems := ""
+	if t.Errors > 0 {
+		problems = fmt.Sprintf(" File errors: %d.", t.Errors)
+	}
+	return fmt.Sprintf("%d requests: %d passed, %d failed, %d skipped.%s Assertions: %d passed, %d failed. Took %s.",
+		t.Requests, t.Passed, t.Failed, t.Skipped, problems, t.Assertions-t.FailedAssertions, t.FailedAssertions, took.Round(time.Millisecond))
 }

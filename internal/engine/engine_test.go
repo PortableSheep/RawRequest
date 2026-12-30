@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -384,5 +385,67 @@ func TestWebSocket(t *testing.T) {
 	got = transcript(do(t, Input{Method: "WS", URL: srv.URL, Outgoing: outgoing, Options: Options{Timeout: 200}}))
 	if got != "out late|in re:late" {
 		t.Fatalf("live transcript %q", got)
+	}
+}
+
+func TestOAuthTokenRedirectsAreChecked(t *testing.T) {
+	reached := false
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached = true
+		_, _ = io.WriteString(w, `{"access_token":"t"}`)
+	}))
+	defer elsewhere.Close()
+	from := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL, http.StatusTemporaryRedirect)
+	}))
+	defer from.Close()
+	allowed := strings.TrimPrefix(from.URL, "http://")
+	for method, target := range map[string]string{
+		"GET": from.URL, "WEBSOCKET": "ws://" + allowed, "GRPC": "grpc://" + allowed + "/a.B/C",
+	} {
+		ClearOAuthTokens()
+		_, err := Do(context.Background(), Input{
+			Method: method, URL: target,
+			Options: Options{Timeout: 3000, Auth: []string{"oauth2", "grant=client_credentials", "token_url=" + from.URL, "client_id=a", "client_secret=b"}},
+			CheckURL: func(u *url.URL) error {
+				if u.Host != allowed {
+					return fmt.Errorf("host %s refused", u.Host)
+				}
+				return nil
+			},
+		})
+		if err == nil || !strings.Contains(err.Error(), "refused") || reached {
+			t.Errorf("%s: err %v, reached %v", method, err, reached)
+		}
+	}
+}
+
+func TestStreamKeepsCharactersWholeAndReportsLostConnection(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Content-Length", "100") // more than is sent
+		for _, part := range []string{"a\xe2", "\x82", "\xacb\xff", "\xf0\x9f"} {
+			_, _ = io.WriteString(w, part)
+			w.(http.Flusher).Flush()
+			time.Sleep(30 * time.Millisecond)
+		}
+	}))
+	defer srv.Close()
+	var events []StreamMessage
+	_, err := Do(context.Background(), Input{Method: "GET", URL: srv.URL, OnStream: func(m StreamMessage) { events = append(events, m) }})
+	if err == nil {
+		t.Fatal("a cut-off response should fail")
+	}
+	text := ""
+	for _, e := range events {
+		if e.Kind == "chunk" {
+			text += e.Data + "|"
+		}
+	}
+	if text != "a|€b\xff|" {
+		t.Errorf("chunks %q", text)
+	}
+	if last := events[len(events)-1]; last.Kind != "close" || !strings.Contains(last.Data, "connection lost") {
+		t.Errorf("last event %+v", last)
 	}
 }

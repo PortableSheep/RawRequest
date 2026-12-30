@@ -36,6 +36,8 @@ describe('toResponseData', () => {
 
   it('judges success by status, errors and assertions', () => {
     expect(isSuccessful(toResponseData(step))).toBe(true);
+    expect(isSuccessful(toResponseData({ ...step, status: 101 }))).toBe(true);
+    expect(isSuccessful(toResponseData({ ...step, status: 101, error: 'x' }))).toBe(false);
     expect(isSuccessful(toResponseData({ ...step, status: 500 }))).toBe(false);
     expect(isSuccessful(toResponseData({ ...step, error: 'x' }))).toBe(false);
     expect(isSuccessful(toResponseData({ ...step, assertions: [{ passed: false, message: 'm' }] }))).toBe(false);

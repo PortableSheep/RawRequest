@@ -94,8 +94,28 @@
     return api;
   }
 
+  // Tests that are still waiting; the host reports the ones that never settle.
+  var pending = {}, started = 0;
+  Object.defineProperty(global, '__pendingTests', { value: pending });
+
+  // A test passes or fails once: when its function returns, or when the
+  // promise it returned settles or its done callback is called.
   function test(name, fn) {
-    try { fn(); assert(true, name); } catch (e) { assert(false, name + ': ' + (e && e.message || e)); }
+    var id = ++started, open = true;
+    function finish(error, failed) {
+      if (!open) return;
+      open = false;
+      delete pending[id];
+      if (failed) assert(false, name + ': ' + (error && error.message || error)); else assert(true, name);
+    }
+    pending[id] = String(name);
+    try {
+      var takesDone = fn.length > 0;
+      var result = fn(function (error) { finish(error, error !== undefined && error !== null); });
+      if (result && typeof result.then === 'function') {
+        result.then(function () { if (!takesDone) finish(); }, function (e) { finish(e, true); });
+      } else if (!takesDone) finish();
+    } catch (e) { finish(e, true); }
   }
   test.skip = function () {};
 

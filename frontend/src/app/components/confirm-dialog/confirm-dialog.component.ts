@@ -20,11 +20,4 @@ export class ConfirmDialogComponent {
       this.dialog.resolve('cancel');
     }
   }
-
-  @HostListener('document:keydown.enter')
-  handleEnter(): void {
-    if (this.dialog.current()) {
-      this.dialog.resolve('confirm');
-    }
-  }
 }

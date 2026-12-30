@@ -87,7 +87,7 @@ func (a *App) run(p runPayload) (runResult, error) {
 			return a.readBodyWithProgress(ctx, resp, p.ID)
 		},
 		OnStream: func(m engine.StreamMessage) {
-			a.emitEvent("request:stream", map[string]any{"requestId": p.ID, "kind": m.Kind, "data": m.Data, "time": m.Time})
+			a.emitEvent("request:stream", map[string]any{"requestId": p.ID, "kind": m.Kind, "data": m.Data, "time": m.Time, "interactive": m.Interactive})
 		},
 	}
 	if p.Live {

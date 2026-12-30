@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -141,7 +142,60 @@ func TestImportCommand(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(dir, "api/Shop.http")); string(data) != "mine" {
 		t.Errorf("file now %q", data)
 	}
-	if code, _, _ = runCLI(t, files, "import", "--force", "c.json", "--dir", "api"); code != 0 {
+	if code, _, dir = runCLI(t, files, "import", "--force", "c.json", "--dir", "api"); code != 0 {
 		t.Error("--force did not replace the file")
+	}
+	if info, err := os.Stat(filepath.Join(dir, "api/Shop.http")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("imported file: %v %v", info, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "api/.rawrequest-*")); len(left) != 0 {
+		t.Errorf("left behind %v", left)
+	}
+}
+
+func TestImportRefusesNameClashesBeforeWriting(t *testing.T) {
+	collection := func(name string) string {
+		return `{"info": {"name": "` + name + `"}, "item": [{"name": "A", "request": "https://a.test"}]}`
+	}
+	files := map[string]string{"first.json": collection("Other"), "a.json": collection("Shop"), "b.json": collection("shop")}
+	for _, extra := range [][]string{nil, {"--force"}} {
+		code, _, dir := runCLI(t, files, append([]string{"import", "first.json", "a.json", "b.json", "--dir", "api"}, extra...)...)
+		if _, err := os.Stat(filepath.Join(dir, "api")); code == 0 || err == nil {
+			t.Errorf("%v: code %d, folder error %v", extra, code, err)
+		}
+	}
+}
+
+func TestReportsHideSecretsInAssertionsAndRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/from" {
+			http.Redirect(w, r, "/to", http.StatusFound)
+			return
+		}
+		_, _ = io.WriteString(w, r.Header.Get("X-Key"))
+	}))
+	defer srv.Close()
+	files := map[string]string{"a.http": "### r\n@name r\nGET " + srv.URL + "/from?k={{secret:key}}\nX-Key: {{secret:key}}\n\n> {\n  assert(false, 'got ' + response.body);\n}\n"}
+	_, out, dir := runCLI(t, files, "run", "a.http", "-o", "json", "--report-junit", "r.xml", "--report-html", "r.html")
+	for _, name := range []string{"r.xml", "r.html"} {
+		data, _ := os.ReadFile(filepath.Join(dir, name))
+		if !strings.Contains(string(data), "got ") || strings.Contains(string(data), "s3cr3t") {
+			t.Errorf("%s: %s", name, data)
+		}
+	}
+	var result ResponseResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil || len(result.Redirects) != 1 || strings.Contains(result.Redirects[0].URL, "s3cr3t") {
+		t.Errorf("%v %+v", err, result.Redirects)
+	}
+}
+
+func TestFileErrorsAreNotCountedAsRequests(t *testing.T) {
+	runs := []fileRun{{File: "a.http", Error: "@depends loop"}, {File: "b.http", Results: []ResponseResult{{Status: 200}}}}
+	if got := count(runs); got.Failed != 0 || got.Errors != 1 || got.Requests != got.Passed+got.Failed+got.Skipped {
+		t.Errorf("%+v", got)
+	}
+	html, err := htmlReport(runs)
+	if err != nil || strings.Contains(string(html), "All passed") || !strings.Contains(string(html), "File errors: 1") {
+		t.Errorf("%v %s", err, html)
 	}
 }

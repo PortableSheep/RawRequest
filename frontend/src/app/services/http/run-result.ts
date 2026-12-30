@@ -66,6 +66,7 @@ function failureLabel(step: RunStep): string {
 }
 
 export function isSuccessful(response: ResponseData | undefined | null): boolean {
-  return !!response && !response.error && response.status >= 200 && response.status < 400
+  // 101 is how a WebSocket that connected reports its status.
+  return !!response && !response.error && (response.status === 101 || (response.status >= 200 && response.status < 400))
     && !(response.assertions ?? []).some((a) => !a.passed);
 }

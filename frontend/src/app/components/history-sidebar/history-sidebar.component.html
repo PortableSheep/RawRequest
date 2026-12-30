@@ -41,7 +41,7 @@
                 <span class="history-item__method rr-mono" [attr.data-method]="item.method">{{ item.method }}</span>
                 <span
                   class="history-item__status rr-mono"
-                  [attr.data-status]="item.status >= 200 && item.status < 300 ? 'success' : (item.status >= 300 && item.status < 400 ? 'redirect' : ((item.status >= 400 || item.status === 0) ? 'error' : 'neutral'))"
+                  [attr.data-status]="item.status === 101 || (item.status >= 200 && item.status < 300) ? 'success' : (item.status >= 300 && item.status < 400 ? 'redirect' : ((item.status >= 400 || item.status === 0) ? 'error' : 'neutral'))"
                 >
                   {{ item.status || 'ERR' }}
                 </span>

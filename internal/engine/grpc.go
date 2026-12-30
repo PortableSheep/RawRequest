@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 	"github.com/fullstorydev/grpcurl"
 	"github.com/golang/protobuf/proto" //nolint:staticcheck // grpcurl's handler interface uses the v1 API
 	"github.com/jhump/protoreflect/desc"
+	"github.com/jhump/protoreflect/desc/protoparse"
 	"github.com/jhump/protoreflect/grpcreflect"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -96,7 +98,7 @@ func doGRPC(ctx context.Context, in Input) (Output, error) {
 			return out, createErr(err)
 		}
 	}
-	rt, err := NewTransport(in.Options)
+	rt, err := newTransport(in)
 	if err != nil {
 		return out, createErr(err)
 	}
@@ -148,8 +150,7 @@ func doGRPC(ctx context.Context, in Input) (Output, error) {
 
 	var source grpcurl.DescriptorSource
 	if in.Options.Proto != "" {
-		path := in.Options.path(in.Options.Proto)
-		source, err = grpcurl.DescriptorSourceFromProtoFiles([]string{filepath.Dir(path)}, filepath.Base(path))
+		source, err = protoSource(in.Options)
 		if err != nil {
 			return out, createErr(fmt.Errorf("cannot load @proto: %w", err))
 		}
@@ -208,6 +209,27 @@ func doGRPC(ctx context.Context, in Input) (Output, error) {
 	out.Size = int64(body.Len())
 	out.Timing.Total = time.Since(start).Milliseconds()
 	return out, nil
+}
+
+// protoSource reads the @proto file and its imports through opts.read.
+func protoSource(opts Options) (grpcurl.DescriptorSource, error) {
+	path := opts.path(opts.Proto)
+	parser := protoparse.Parser{
+		ImportPaths:           []string{filepath.Dir(path)},
+		IncludeSourceCodeInfo: true,
+		Accessor: func(name string) (io.ReadCloser, error) {
+			data, err := opts.read(name)
+			if err != nil {
+				return nil, err
+			}
+			return io.NopCloser(bytes.NewReader(data)), nil
+		},
+	}
+	files, err := parser.ParseFiles(filepath.Base(path))
+	if err != nil {
+		return nil, err
+	}
+	return grpcurl.DescriptorSourceFromFileDescriptors(files...)
 }
 
 // grpcHTTPStatus uses the standard gRPC-to-HTTP mapping so status checks,

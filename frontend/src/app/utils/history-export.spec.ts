@@ -60,8 +60,14 @@ describe('history-export', () => {
     const curl = buildCurlFromHistory(item);
     expect(curl).toContain("curl -X POST 'https://api.example.com/login'");
     expect(curl).toContain("-H 'Authorization: ••••••••'");
-    expect(curl).toContain("--data '{\"user\":\"a\"}'");
+    expect(curl).toContain("--data-raw '{\"user\":\"a\"}'");
     expect(curl).not.toContain('{{secret:prod.token}}');
+  });
+
+  it('writes repeated headers separately and keeps a leading @ in the body', () => {
+    const repeated = makeItem({ requestPreview: { method: 'POST', url: 'https://x.test', headers: { 'X-A': '1\n2' }, body: '@home' } });
+    expect(buildCurlFromHistory(repeated)).toBe("curl -X POST 'https://x.test' -H 'X-A: 1' -H 'X-A: 2' --data-raw '@home'");
+    expect(buildHttpBlockFromHistory(repeated)).toContain('X-A: 1\nX-A: 2\n\n@home');
   });
 
   it('shell-quotes single quotes safely', () => {

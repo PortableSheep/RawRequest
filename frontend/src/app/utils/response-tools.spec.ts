@@ -56,6 +56,11 @@ describe('markHtml', () => {
   it('never matches markup', () => {
     expect(markHtml('<span class="k">v</span>', 'span')).toBe('<span class="k">v</span>');
   });
+  it('keeps its place when lowercasing changes the length', () => {
+    expect(markHtml('İab', 'ab')).toBe('İ<mark>ab</mark>');
+    expect(markHtml('<i>İİ</i>x😀y', 'X😀')).toBe('<i>İİ</i><mark>x😀</mark>y');
+    expect(markHtml('aİb', 'i')).toBe('a<mark>İ</mark>b');
+  });
   it('restores plain text', () => {
     expect(htmlToText('<i>&lt;a &amp;amp;&gt;</i>')).toBe('<a &amp;>');
   });
@@ -67,6 +72,21 @@ describe('requestToCode', () => {
     const http = curlToHttp(requestToCode({ ...request, body: 'plain' }, 'curl'));
     expect(http).toContain("POST https://x.test/a?b=1\nX-A: it's");
     expect(http).toContain('\n\nplain');
+  });
+  it('keeps GET when there is a body', () => {
+    expect(requestToCode({ ...request, method: 'GET', body: '{}' }, 'curl')).toContain('curl -X GET ');
+    expect(requestToCode({ ...request, method: 'GET', body: '' }, 'curl')).toMatch(/^curl 'https/);
+  });
+  it('writes repeated headers separately', () => {
+    const repeated = { method: 'GET', url: 'https://x.test', headers: { 'X-A': '1\n2', Cookie: 'a=1\nb=2' } };
+    expect(requestToCode(repeated, 'curl')).toContain("-H 'X-A: 1' \\\n  -H 'X-A: 2'");
+    expect(requestToCode(repeated, 'http')).toContain('X-A: 1\nX-A: 2');
+    const js = requestToCode(repeated, 'javascript');
+    expect(JSON.parse(js.slice(js.indexOf('{'), js.indexOf(');\n'))).headers).toEqual([['X-A', '1'], ['X-A', '2'], ['Cookie', 'a=1'], ['Cookie', 'b=2']]);
+    const python = requestToCode(repeated, 'python');
+    expect(python).toContain('"X-A": "1, 2"');
+    expect(python).toContain('"Cookie": "a=1; b=2"');
+    expect(python).toContain('# requests cannot repeat a header, so these are combined into one line: X-A, Cookie\n');
   });
   it('writes the other formats', () => {
     expect(requestToCode(request, 'javascript')).toContain('"X-A": "it\'s"');

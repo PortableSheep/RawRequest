@@ -59,13 +59,21 @@ func Execute(cleanScript string, ctx *sr.ExecutionContext, stage string, deps De
 
 	// Each script gets its own VM so globals cannot leak between scripts.
 	vm := goja.New()
+	remaining, running := limit, time.Now()
 	deadline := time.AfterFunc(limit, func() { vm.Interrupt(fmt.Sprintf("script stopped after %s", limit)) })
 	defer deadline.Stop()
 	defer context.AfterFunc(runCtx, func() { vm.Interrupt("script cancelled") })()
 
 	sleepFn := func(d time.Duration) {
-		deadline.Stop()
-		defer deadline.Reset(limit)
+		if !deadline.Stop() {
+			return // out of time already
+		}
+		// Waiting is free, but it must not refill the script's budget.
+		remaining -= time.Since(running)
+		defer func() {
+			running = time.Now()
+			deadline.Reset(max(remaining, 0))
+		}()
 		if deps.Sleep != nil {
 			deps.Sleep(d)
 			return
@@ -222,6 +230,12 @@ func Execute(cleanScript string, ctx *sr.ExecutionContext, stage string, deps De
 
 	if _, err := vm.RunString(wrappedScript); err != nil {
 		recordScriptError(fmt.Sprintf("runtime error: %v", err))
+	}
+	// Promises have settled by now. A test still waiting never will.
+	if names, ok := vm.Get(pendingTests).(*goja.Object); ok {
+		for _, key := range names.Keys() {
+			recordAssertion(false, names.Get(key).String()+": the test did not finish")
+		}
 	}
 }
 

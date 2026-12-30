@@ -362,3 +362,39 @@ func TestUnusableInputIsExplained(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenAPIServerOverridesAndCookieKey(t *testing.T) {
+	result, file := importFiles(t, map[string]string{"o.yaml": `openapi: 3.0.3
+info: {title: Servers}
+servers: [{url: https://api.test/v1}]
+security: [{session: []}]
+paths:
+  /root: {get: {summary: Root, parameters: [{name: lang, in: cookie, schema: {type: string, example: en}}]}}
+  /files:
+    servers: [{url: https://files.test/}]
+    get: {summary: Path}
+    post: {summary: Operation, servers: [{url: "https://{r}.up.test", variables: {r: {default: eu}}}]}
+    put: {summary: Relative, servers: [{url: /v2}]}
+    delete: {summary: Same, servers: [{url: https://api.test/v1/}]}
+components:
+  securitySchemes: {session: {type: apiKey, in: cookie, name: sid}}
+`}, "o.yaml")
+	expand := func(name string) string {
+		url := find(t, file, name).URL
+		for key, value := range file.Variables {
+			url = strings.ReplaceAll(url, "{{"+key+"}}", value)
+		}
+		return url
+	}
+	for name, want := range map[string]string{
+		"Root": "https://api.test/v1/root", "Path": "https://files.test/files", "Operation": "https://eu.up.test/files",
+		"Relative": "https://api.test/v2/files", "Same": "https://api.test/v1/files",
+	} {
+		check(t, name, expand(name), want)
+	}
+	root := find(t, file, "Root")
+	check(t, "cookie", root.Headers["Cookie"], "lang=en; sid={{apiKey}}")
+	if len(root.Options.Auth) != 0 || !hasWarning(result, "as a cookie") {
+		t.Errorf("auth %v, warnings %q", root.Options.Auth, result.Warnings)
+	}
+}

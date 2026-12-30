@@ -74,8 +74,13 @@ func oauthToken(ctx context.Context, a authSpec, in *Input, client *http.Client)
 		return cached.access, nil
 	}
 
-	// Token calls share TLS/proxy settings but not cookies.
-	tokenClient := &http.Client{Transport: client.Transport, CheckRedirect: client.CheckRedirect, Timeout: 30 * time.Second}
+	// Token calls share TLS/proxy settings but not cookies. Only HTTP requests
+	// bring their own redirect rules; the others still need CheckURL per hop.
+	redirects := client.CheckRedirect
+	if redirects == nil {
+		redirects = in.checkHop
+	}
+	tokenClient := &http.Client{Transport: client.Transport, CheckRedirect: redirects, Timeout: 30 * time.Second}
 
 	var entry oauthEntry
 	var err error
