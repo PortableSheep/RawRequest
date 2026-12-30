@@ -7,6 +7,7 @@ import { UpdateService } from './update.service';
 import { RequestExecutionService } from './request-execution.service';
 import { APP_BRIDGE } from './app-bridge.contract';
 import { resolveServiceBackendBaseUrl } from './backend-client-config';
+import { ServiceConnectionService } from './service-connection.service';
 
 @Injectable({ providedIn: 'root' })
 export class StartupService {
@@ -16,6 +17,7 @@ export class StartupService {
   readonly updateService = inject(UpdateService);
   private readonly reqExec = inject(RequestExecutionService);
   private readonly appBridge = inject(APP_BRIDGE);
+  private readonly service = inject(ServiceConnectionService);
 
   serviceStartupError: string | null = null;
   private startupInitialized = false;
@@ -46,11 +48,6 @@ export class StartupService {
     this.checkForUpdates();
     this.checkFirstRun();
 
-    this.secretService
-      .onMissingSecret()
-      .pipe(takeUntil(destroy$))
-      .subscribe(() => {});
-
     this.reqExec.subscribeToDownloadProgress(destroy$);
     this.reqExec.queuedExecutionRequested
       .pipe(takeUntil(destroy$))
@@ -71,7 +68,7 @@ export class StartupService {
     const storage = this.safeStorage();
     const baseUrl = resolveServiceBackendBaseUrl(globalThis as any, storage);
     try {
-      await this.appBridge.ensureServiceRunning(baseUrl);
+      this.service.connect(await this.appBridge.ensureServiceRunning(baseUrl));
       this.serviceStartupError = null;
       return true;
     } catch (error: any) {

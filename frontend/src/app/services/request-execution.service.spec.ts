@@ -4,7 +4,6 @@ import { ChangeDetectorRef } from '@angular/core';
 import { Subject } from 'rxjs';
 import { RequestExecutionService } from './request-execution.service';
 import { HttpService } from './http.service';
-import { SecretService } from './secret.service';
 import { ToastService } from './toast.service';
 import { LoadTestVisualizationService } from './load-test-visualization.service';
 import { PanelVisibilityService } from './panel-visibility.service';
@@ -101,10 +100,6 @@ describe('RequestExecutionService', () => {
         {
           provide: HttpService,
           useValue: { downloadProgress$ },
-        },
-        {
-          provide: SecretService,
-          useValue: { replaceSecrets: vi.fn().mockResolvedValue('resolved') },
         },
         {
           provide: ToastService,

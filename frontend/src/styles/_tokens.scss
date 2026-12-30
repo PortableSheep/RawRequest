@@ -50,6 +50,13 @@
   --rr-text-xl: 18px;
 
   color-scheme: dark;
+  --rr-syntax-keyword: #c678dd;
+  --rr-syntax-builtin: #e5c07b;
+  --rr-syntax-function: #61afef;
+  --rr-syntax-string: #98c379;
+  --rr-syntax-number: #d19a66;
+  --rr-syntax-comment: #8b8b96;
+  --rr-tab-scroll-shadow: rgba(0, 0, 0, 0.35);
 
   --rr-page-bg: #0c0c0e;
   --rr-page-fg: #e8e8eb;
@@ -74,7 +81,7 @@
   --rr-space-5: 16px;
   --rr-space-6: 20px;
   --rr-font-mono:
-    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
 
   // Semantic overlay/z-index scale. Layers below 1000 are local stacking
@@ -94,6 +101,13 @@
 
 html[data-theme="light"] {
   color-scheme: light;
+  --rr-syntax-keyword: #9333ea;
+  --rr-syntax-builtin: #a16207;
+  --rr-syntax-function: #1d4ed8;
+  --rr-syntax-string: #15803d;
+  --rr-syntax-number: #b45309;
+  --rr-syntax-comment: #6b7280;
+  --rr-tab-scroll-shadow: rgba(0, 0, 0, 0.1);
 
   --color-zinc-100: #1a1a1e;
   --color-zinc-200: #1a1a1e;
@@ -103,7 +117,7 @@ html[data-theme="light"] {
   --color-zinc-900: #f8f8fa;
 
   --rr-primary: #4f46e5;
-  --rr-warning: #ca8a04;
+  --rr-warning: #a16207;
   --rr-accent: #6366f1;
   --rr-success: #16a34a;
 
@@ -127,10 +141,10 @@ html[data-theme="light"] {
   --rr-muted: var(--rr-text-tertiary);
 
   --rr-error: #dc2626;
-  --rr-success-light: #16a34a;
+  --rr-success-light: #15803d;
   --rr-warning-light: #a16207;
   --rr-accent-light: #4f46e5;
-  --rr-error-light: #e11d48;
+  --rr-error-light: #be123c;
   --rr-text-on-primary: #fff;
 
   --rr-http-get: #16a34a;

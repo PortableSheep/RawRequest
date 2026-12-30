@@ -1,51 +1,26 @@
 @if (panels.showCommandPalette()) {
-  <div class="rr-palette-overlay" (click)="panels.showCommandPalette.set(false)">
-    <div class="rr-palette-dialog" (click)="$event.stopPropagation()" (keydown)="onKeydown($event)">
-      <input
-        #searchInput
-        class="rr-palette-input"
-        type="text"
-        placeholder="Type to search requests..."
-        aria-label="Search requests"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded="true"
-        aria-controls="rr-palette-listbox"
-        [attr.aria-activedescendant]="results().length ? optionId(selectedIndex()) : null"
-        [ngModel]="query()"
-        (ngModelChange)="onQueryChange($event)"
-        autocomplete="off"
-        spellcheck="false"
-      />
-      <div class="rr-palette-results" role="listbox" id="rr-palette-listbox" aria-label="Matching requests">
-        @for (match of results(); track match.item.requestIndex; let i = $index) {
-          <div
-            class="rr-palette-item"
-            [id]="optionId(i)"
-            role="option"
-            [attr.aria-selected]="i === selectedIndex()"
-            [class.rr-palette-item--selected]="i === selectedIndex()"
-            (click)="selectItem(match)"
-            (mouseenter)="selectedIndex.set(i)"
-            style="display: flex; align-items: center; padding: 8px 12px; gap: 10px; cursor: pointer;"
-          >
-            <span [class]="getMethodClass(match.item.method)" style="flex-shrink: 0;">{{ match.item.method }}</span>
-            <div class="rr-palette-item-details" style="display: flex; flex-direction: column; overflow: hidden; flex: 1; text-align: left;">
-              @if (match.item.label) {
-                <span class="rr-palette-label" style="font-weight: 500; font-size: 13px; color: var(--rr-text); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">{{ match.item.label }}</span>
-                <span class="rr-palette-sublabel" style="font-size: 11px; color: var(--rr-text-secondary); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin-top: 1px;">{{ match.item.url }}</span>
-              } @else {
-                <span class="rr-palette-label" style="font-size: 12px; color: var(--rr-text); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">{{ match.item.url }}</span>
-              }
-            </div>
-            @if (match.item.group) {
-              <span class="rr-palette-group" style="font-size: 10px; padding: 2px 6px; border-radius: 4px; background: var(--rr-surface-2); color: var(--rr-text-secondary); flex-shrink: 0;">{{ match.item.group }}</span>
-            }
+  <div class="palette" (click)="close()">
+    <div class="palette__box" role="dialog" aria-modal="true" aria-label="Command palette" (click)="$event.stopPropagation()" (keydown)="onKeydown($event)">
+      <input #searchInput class="palette__input" type="text" placeholder="Find a request, file, environment or command"
+        aria-label="Search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="rr-palette-listbox"
+        [attr.aria-activedescendant]="results().length ? optionId(selected()) : null"
+        [ngModel]="query()" (ngModelChange)="setQuery($event)" autocomplete="off" spellcheck="false" />
+      <div #list class="palette__list" role="listbox" id="rr-palette-listbox" aria-label="Results">
+        @for (item of results(); track item.id; let i = $index) {
+          <div class="palette__item" [id]="optionId(i)" role="option" [attr.aria-selected]="i === selected()"
+            (click)="choose(item.open ?? item.run)" (mousemove)="selected.set(i)">
+            @if (item.method) { <span class="palette__method" [attr.data-method]="item.method">{{ item.method }}</span> }
+            <span class="palette__title">{{ item.title }}</span>
+            @if (item.detail) { <span class="palette__detail">{{ item.detail }}</span> }
+            <span class="palette__kind">
+              @if (item.hint) { <kbd>{{ item.hint }}</kbd> } @else { {{ labels[item.kind] }} }
+            </span>
           </div>
         } @empty {
-          <div class="rr-palette-empty">No matching requests</div>
+          <p class="palette__empty">Nothing matches.</p>
         }
       </div>
+      <p class="palette__help"><kbd>Enter</kbd> runs, click opens. Type <kbd>&gt;</kbd> for commands only.</p>
     </div>
   </div>
 }

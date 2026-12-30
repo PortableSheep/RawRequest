@@ -1,0 +1,54 @@
+{
+  "displayName": "Corpus",
+  "environments": {
+    "dev": {
+      "token": "abc"
+    },
+    "pre-prod": {
+      "api-key": "k=v"
+    }
+  },
+  "groups": [
+    "Admin",
+    "Users"
+  ],
+  "requests": [
+    {
+      "name": "First",
+      "title": "First",
+      "method": "GET",
+      "url": "{{baseUrl}}/items?page=1&size=20",
+      "headers": {
+        "Accept": "application/json",
+        "X-Empty": "",
+        "X-Tag": "one\ntwo"
+      },
+      "group": "Admin",
+      "options": {
+        "timeout": 5000
+      }
+    },
+    {
+      "name": "second",
+      "method": "POST",
+      "url": "/login",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"a\": 1}",
+      "options": {}
+    },
+    {
+      "method": "DELETE",
+      "url": "/users/1",
+      "headers": {},
+      "group": "Users",
+      "options": {}
+    }
+  ],
+  "variables": {
+    "base-url": "https://dash.example.com",
+    "baseUrl": "https://example.com",
+    "empty": ""
+  }
+}

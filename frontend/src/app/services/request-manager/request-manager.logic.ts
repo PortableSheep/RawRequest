@@ -1,12 +1,4 @@
-import type { FileTab, HistoryItem, LoadTestMetrics, LoadTestResults, RequestPreview, ResponseData } from '../../models/http.models';
-
-export function shouldSkipDuplicateExecution(params: {
-  executingRequest: boolean;
-  lastExecutedRequestIndex: number | null;
-  requestIndex: number;
-}): boolean {
-  return params.executingRequest && params.lastExecutedRequestIndex === params.requestIndex;
-}
+import type { FileTab, HistoryItem, LoadTestMetrics, LoadTestResults, Request, RequestPreview, ResponseData } from '../../models/http.models';
 
 export function buildRequestId(fileId: string, requestIndex: number, nowMs: number): string {
   return `${fileId}-${requestIndex}-${nowMs}`;
@@ -51,27 +43,38 @@ export function buildHistoryItem(params: {
   };
 }
 
-export function buildFailureResponse(params: {
-  error: any;
-  fallbackStatusText: string;
-  fallbackBody: string;
-}): ResponseData {
-  const error = params.error;
-
-  const response: ResponseData = {
-    status: error?.status || 0,
-    statusText: error?.statusText || params.fallbackStatusText,
-    headers: error?.headers || {},
-    body: error?.body || error?.message || params.fallbackBody,
-    responseTime: error?.responseTime || 0
+/** For errors that stopped the run itself, such as a lost service. */
+export function buildFailureResponse(error: unknown, request: Request): ResponseData {
+  const message = (error instanceof Error && error.message) || String(error || 'Unknown error');
+  return {
+    status: 0,
+    statusText: 'Request failed',
+    headers: {},
+    body: message,
+    error: message,
+    responseTime: 0,
+    processedUrl: request.url,
+    requestPreview: { name: request.name, method: request.method, url: request.url, headers: { ...request.headers } }
   };
+}
 
-  if (error?.requestPreview) {
-    response.requestPreview = error.requestPreview;
-    response.processedUrl = error.requestPreview.url;
-  }
+export function explainMockServerOffline(response: ResponseData, url: string): ResponseData {
+  const message = `Relative URL '${url}' requires a running mock server. Start it with the Mock Server button in the toolbar.`;
+  return { ...response, statusText: 'Mock Server Offline', body: message, error: message };
+}
 
-  return response;
+/** Keeps the values scripts captured, so later runs can use them. */
+export function applySessionVariables(files: FileTab[], fileId: string, session: Record<string, string>): FileTab[] {
+  return files.map((file) => (file.id === fileId ? { ...file, sessionVariables: session ?? {} } : file));
+}
+
+/** Drops captured values whose variable was edited in the file since. */
+export function pruneSessionVariables(before: FileTab, after: FileTab): Record<string, string> {
+  const definitions = (file: FileTab, key: string) =>
+    JSON.stringify([file.variables?.[key], ...Object.entries(file.environments ?? {}).map(([env, vars]) => [env, vars[key]])]);
+  return Object.fromEntries(
+    Object.entries(before.sessionVariables ?? {}).filter(([key]) => definitions(before, key) === definitions(after, key))
+  );
 }
 
 export function buildCancelledResponse(): ResponseData {
@@ -80,6 +83,7 @@ export function buildCancelledResponse(): ResponseData {
     statusText: 'Cancelled',
     headers: {},
     body: 'Request was cancelled before completion.',
+    cancelled: true,
     responseTime: 0
   };
 }

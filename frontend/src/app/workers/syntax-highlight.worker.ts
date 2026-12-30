@@ -1,3 +1,5 @@
+import { indentJson } from '../utils/response-body-format';
+
 interface HighlightRequest {
   id: number;
   content: string;
@@ -52,9 +54,8 @@ function processContent(content: string): { html: string; lineCount: number; isL
       if (isLarge) {
         html = highlightJSONFast(content);
       } else {
-        const parsed = JSON.parse(trimmed);
-        const formatted = JSON.stringify(parsed, null, 2);
-        html = highlightJSON(formatted);
+        JSON.parse(trimmed); // throws when this is not JSON
+        html = highlightJSON(indentJson(trimmed));
       }
       return { html, lineCount: (html.match(/\n/g) || []).length + 1, isLarge };
     } catch (e) {

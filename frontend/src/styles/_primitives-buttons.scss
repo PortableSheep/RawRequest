@@ -55,7 +55,7 @@
 .rr-btn--primary {
   border-color: rgba(99, 102, 241, 0.35);
   background: rgba(99, 102, 241, 0.12);
-  color: #a5b4fc;
+  color: var(--rr-accent-light);
 }
 
 .rr-btn--primary:hover {
@@ -67,7 +67,7 @@
 .rr-btn--danger {
   border-color: rgba(239, 68, 68, 0.35);
   background: rgba(239, 68, 68, 0.12);
-  color: #fb7185;
+  color: var(--rr-error-light);
 }
 
 .rr-btn--danger:hover {
@@ -114,7 +114,7 @@
 }
 
 .rr-icon-btn--danger:hover {
-  color: #fb7185;
+  color: var(--rr-error-light);
 }
 
 .rr-icon {

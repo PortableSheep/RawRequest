@@ -5,12 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -43,35 +42,32 @@ func RunLoadTest(opts *Options, version string) int {
 	if opts.SecretResolver != nil {
 		runner.SetSecretResolver(opts.SecretResolver)
 	}
-	for k, v := range parsed.Variables {
-		if _, exists := opts.Variables[k]; !exists {
-			runner.SetVariable(k, v)
-		}
+	runner.LoadFile(parsed)
+	probe, err := runner.PrepareLoad(req)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
+		return 1
 	}
-	if envVars, ok := parsed.Environments[opts.Environment]; ok {
-		for k, v := range envVars {
-			runner.SetVariable(k, v)
-		}
-	}
-
-	// Resolve URL and headers
-	resolvedURL := runner.resolveVariables(req.URL)
-	headersMap := make(map[string]string)
-	for k, v := range req.Headers {
-		headersMap[k] = runner.resolveVariables(v)
-	}
-	headersJSON, _ := json.Marshal(headersMap)
-	resolvedBody := runner.resolveVariables(req.Body)
+	resolvedURL := runner.Redact(probe.URL)
 
 	// Build load config from the request file first, then apply any CLI overrides.
 	loadConfig := buildLoadConfig(req, opts)
 	loadConfigJSON, _ := json.Marshal(loadConfig)
 
-	// Ensure service is running
-	serviceURL := fmt.Sprintf("http://%s", opts.ServiceAddr)
-	if err := ensureServiceRunning(serviceURL); err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
-		return 1
+	// A --service address is someone else's process; otherwise use our own.
+	var service *ServiceClient
+	if opts.ServiceSet {
+		service = &ServiceClient{BaseURL: "http://" + strings.TrimPrefix(opts.ServiceAddr, "http://"), Token: os.Getenv(ServiceTokenEnv)}
+		if !service.Healthy(3 * time.Second) {
+			fmt.Fprintf(os.Stderr, "Error: no service at %s accepts the token in $%s\n", opts.ServiceAddr, ServiceTokenEnv)
+			return 1
+		}
+	} else {
+		if service, err = StartService(opts.ServiceAddr); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %s\n", err)
+			return 1
+		}
+		defer service.Stop()
 	}
 
 	requestID := fmt.Sprintf("cli-load-%d", time.Now().UnixNano())
@@ -83,37 +79,35 @@ func RunLoadTest(opts *Options, version string) int {
 	signal.Notify(sigCh, os.Interrupt)
 	go func() {
 		<-sigCh
-		cancelLoadTest(serviceURL, requestID)
+		cancelLoadTest(service, requestID)
 		cancel()
 	}()
 
 	// Start SSE listener before starting load test
 	resultCh := make(chan *loadTestDonePayload, 1)
 	errCh := make(chan error, 1)
-	go streamLoadTestEvents(ctx, serviceURL, requestID, opts.Output, resultCh, errCh)
+	go streamLoadTestEvents(ctx, service, requestID, opts.Output, resultCh, errCh)
 
 	// Small delay to ensure SSE connection is established
 	time.Sleep(100 * time.Millisecond)
 
 	// Start load test
-	payload := map[string]interface{}{
-		"requestId":      requestID,
-		"method":         req.Method,
-		"url":            resolvedURL,
-		"headersJson":    string(headersJSON),
-		"body":           resolvedBody,
-		"loadConfigJson": string(loadConfigJSON),
-	}
-	payloadJSON, _ := json.Marshal(payload)
-
-	resp, err := http.Post(serviceURL+"/v1/start-load-test", "application/json", strings.NewReader(string(payloadJSON)))
+	filePath, err := filepath.Abs(opts.File)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error starting load test: %s\n", err)
-		return 1
+		filePath = opts.File
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		fmt.Fprintf(os.Stderr, "Error starting load test: HTTP %d\n", resp.StatusCode)
+	payloadJSON, _ := json.Marshal(map[string]interface{}{
+		"id":             requestID,
+		"filePath":       filePath,
+		"environment":    opts.Environment,
+		"variables":      parsed.Variables,
+		"environments":   parsed.Environments,
+		"overrides":      opts.Variables,
+		"requests":       []Request{req},
+		"loadConfigJson": string(loadConfigJSON),
+	})
+	if err := service.post("/v1/start-load-test", string(payloadJSON)); err != nil {
+		fmt.Fprintf(os.Stderr, "Error starting load test: %s\n", err)
 		return 1
 	}
 
@@ -209,55 +203,9 @@ func summarizeLoadDuration(cfg map[string]any) string {
 	return "30s"
 }
 
-func ensureServiceRunning(serviceURL string) error {
-	client := &http.Client{Timeout: 750 * time.Millisecond}
-	resp, err := client.Get(serviceURL + "/v1/health")
-	if err == nil {
-		resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
-			return nil
-		}
-	}
-
-	// Try to start service
-	exePath, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("cannot determine executable path: %w", err)
-	}
-
-	// Extract host:port from URL
-	addr := strings.TrimPrefix(serviceURL, "http://")
-	addr = strings.TrimPrefix(addr, "https://")
-
-	cmd := exec.Command(exePath, "service", "--addr", addr)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("failed to start service: %w", err)
-	}
-
-	// Wait for health
-	deadline := time.Now().Add(8 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := client.Get(serviceURL + "/v1/health")
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return nil
-			}
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-
-	return fmt.Errorf("service failed to start at %s", serviceURL)
-}
-
-func cancelLoadTest(serviceURL, requestID string) {
+func cancelLoadTest(service *ServiceClient, requestID string) {
 	payload, _ := json.Marshal(map[string]string{"requestId": requestID})
-	resp, err := http.Post(serviceURL+"/v1/cancel-request", "application/json", strings.NewReader(string(payload)))
-	if err == nil {
-		resp.Body.Close()
-	}
+	_ = service.post("/v1/cancel-request", string(payload))
 }
 
 type loadTestProgress struct {
@@ -308,15 +256,15 @@ type sseEvent struct {
 	Payload json.RawMessage `json:"payload"`
 }
 
-func streamLoadTestEvents(ctx context.Context, serviceURL, requestID string, output OutputFormat, resultCh chan<- *loadTestDonePayload, errCh chan<- error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", serviceURL+"/v1/events", nil)
+func streamLoadTestEvents(ctx context.Context, service *ServiceClient, requestID string, output OutputFormat, resultCh chan<- *loadTestDonePayload, errCh chan<- error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", service.BaseURL+"/v1/events", nil)
 	if err != nil {
 		errCh <- err
 		return
 	}
 
 	client := &http.Client{Timeout: 0} // No timeout for SSE
-	resp, err := client.Do(req)
+	resp, err := service.Do(client, req)
 	if err != nil {
 		errCh <- fmt.Errorf("failed to connect to event stream: %w", err)
 		return

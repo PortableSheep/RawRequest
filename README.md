@@ -32,9 +32,9 @@ RawRequest compiled as a single Go binary operates in three distinct, seamless m
 
 | Mode | Command / Environment | Purpose | Key Capabilities |
 | :--- | :--- | :--- | :--- |
-| **Desktop Mode** | **RawRequest Desktop (GUI)** | Premium visual workspace for building, debugging, and mock prototyping | CodeMirror 6, Encrypted Keyring, Visual Charts, Console Drawers, Silent Hot-Reloading |
-| **CLI Mode** | `rawrequest run` / `load` | CI/CD pipelines, shell scripting, and high-concurrency benchmarks | Concurrency controls, ramp-up rules, failure rate thresholds, JSON output options |
-| **MCP Mode** | `rawrequest mcp` | Direct stdio bridge for AI developer assistants (Claude, Copilot) | Automatic workspace discovery, run requests, fetch environments, session state |
+| **Desktop Mode** | **RawRequest Desktop (GUI)** | Premium visual workspace for building, debugging, and mock prototyping | Folder sidebar, response tests and timing, WebSocket sessions, encrypted secrets, load test charts |
+| **CLI Mode** | `rawrequest run` / `load` | CI/CD pipelines, shell scripting, and high-concurrency benchmarks | Whole folders, data files, JUnit and HTML reports, importers, ramp-up and failure thresholds |
+| **MCP Mode** | `rawrequest mcp` | Direct stdio bridge for AI developer assistants (Claude, Copilot) | Limited to one folder (and, if you like, to certain hosts), run and edit requests |
 
 ---
 
@@ -87,6 +87,43 @@ Authorization: Bearer {{token}}
 
 GET {{baseUrl}}/health
 ```
+
+---
+
+### More Than Plain HTTP
+
+```http
+### GraphQL: the body is the query; variables follow after a blank line
+GRAPHQL {{baseUrl}}/graphql
+
+query User($id: ID!) { user(id: $id) { name } }
+
+{ "id": "1" }
+
+### WebSocket: stays open in the app, so you can keep sending messages
+WEBSOCKET wss://echo.example.com
+
+### gRPC: uses server reflection, or a file named with @proto
+GRPC grpc://localhost:50051/helloworld.Greeter/SayHello
+
+{ "name": "Ada" }
+```
+
+| Directive | Use |
+| :--- | :--- |
+| `@auth basic <user> <password>` | Also `bearer <token>`, `digest`, `apikey <name> <value> [query]`, `oauth2 token_url=… client_id=…`, `aws access_key=… region=…` |
+| `@timeout 5s` | Limit for this request |
+| `@no-redirect`, `@no-cookies` | Do not follow redirects; ignore the cookie jar |
+| `@proxy`, `@ca`, `@cert`, `@insecure` | Proxy, certificate authority, client certificate, skip TLS checks |
+| `@no-history` | Never save this response to disk |
+
+Generated values: `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`,
+`{{$randomInt 1 100}}`, `{{$randomEmail}}` and more. Use earlier responses with
+`{{login.response.body.token}}`.
+
+**Which value wins:** values set at run time (`-V`, a data row, `setVar()`) come
+first, then the active environment, then file globals. A request whose URL,
+headers or directives still contain a placeholder without a value is not sent.
 
 ---
 
@@ -151,6 +188,9 @@ Content-Type: application/json
 }
 ```
 
+The mock server listens on `127.0.0.1` only. To reach it from other devices, run
+`rawrequest mock api.http --host 0.0.0.0`.
+
 ### The Embedded SQLite JS Database API
 Inside any `< { ... }` mock or initializer handler script, RawRequest exposes a dedicated persistent SQLite database via the global `db` object:
 
@@ -179,6 +219,25 @@ rawrequest run api.http -n getProfile -V "baseUrl=https://api.custom.com"
 # Stream only the JSON body response (perfect for jq piping)
 rawrequest run api.http -n getProfile -o body | jq .
 ```
+
+For test suites in CI, pass several files or a folder:
+```bash
+# Run every .http file in a folder and write reports (secrets are removed)
+rawrequest run ./api -e staging --report-junit results.xml --report-html results.html
+
+# Run once per row; the columns become variables
+rawrequest run signup.http --data users.csv --bail
+```
+The exit code is 1 when a request or an assertion fails. When a request fails,
+the requests that depend on it are skipped.
+
+### `rawrequest import` — Bring Your Collections
+```bash
+rawrequest import MyApi.postman_collection.json --dir ./api
+```
+Reads Postman, Insomnia and Bruno collections and OpenAPI documents, and turns
+their scripts, auth and environments into `.http` files. In the app you can also
+paste a cURL command into the editor.
 
 ### `rawrequest load` — Stress Test APIs
 Turn any request into a concurrency benchmark:
@@ -227,6 +286,9 @@ Add the following stdio configurations to your AI client's configuration file:
 }
 ```
 
+Only `.http` files inside `--workspace` can be read or changed. Add
+`--allow-host api.example.com` (repeatable) to limit where requests may go.
+
 ### 2. Available Stdio AI Tools
 Once configured, the AI assistant can naturally invoke these tools:
 *   `list_files`: Scans and discovers all `.http` files in the workspace.
@@ -244,8 +306,12 @@ Once configured, the AI assistant can naturally invoke these tools:
 
 RawRequest Desktop incorporates several advanced, premium editor features to keep your workflow fluent:
 
+*   **Folder Sidebar (<kbd>⌘ B</kbd>):** Open a folder and see every request in it. Filter, run or create files in place.
+*   **Run All (<kbd>⌘ Shift ↵</kbd>):** Runs the file from top to bottom and opens the first step that failed.
+*   **Response Panel:** Search and filter JSON (`items[*].name`), preview images and HTML, see tests and timing, and copy a request as cURL and other languages.
+*   **Console (<kbd>⌘ J</kbd>):** Script logs, mock traffic, and the variables and cookies of the current session.
 *   **Mock Param Linter Bypass:** Dynamic path parameters (e.g. `/users/{{id}}` matching `{{id}}` inside the JSON mock body) are automatically analyzed as locally-scoped mock parameters. The linter suppresses "Unknown Variable" warning diagnostics for them, guaranteeing a completely clean, warning-free editor panel.
-*   **Fuzzy Navigation Panels (with Mock Exclusions):** The Command Palette (<kbd>⌘ P</kbd>) and Outline Panel (<kbd>⌘ Shift O</kbd>) let you filter and jump across massive files in real-time. They automatically **exclude** `@mock` API definitions to prioritize standard outgoing client requests, while safely preserving execution indexes.
+*   **Fuzzy Navigation Panels (with Mock Exclusions):** The Command Palette (<kbd>⌘ P</kbd>), which also finds files, environments and commands, and Outline Panel (<kbd>⌘ Shift O</kbd>) let you filter and jump across massive files in real-time. They automatically **exclude** `@mock` API definitions to prioritize standard outgoing client requests, while safely preserving execution indexes.
 *   **Unsaved Changes Guard & Silent File watcher:** The GUI monitors open files' disk timestamps. If a file is modified externally (e.g. saved by an AI coding agent or IDE) and you have no unsaved changes in RawRequest, the editor **silently and instantly reloads** the new content. If you have dirty edits, a clear prompt guards your work.
 *   **Compositor White-Flash Elimination:** Built with premium CSS-level compositor layers, setting background colors directly down to the lowest CodeMirror editor DOM leaves zero unpainted layers, guaranteeing a 100% smooth, dark-theme focus experience without annoying WebKit white-flashing.
 

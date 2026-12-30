@@ -1,5 +1,6 @@
 import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
+import { computeRequestBlockIndex } from './editor-request-indexer.logic';
 import { syntaxTree } from '@codemirror/language';
 import { Diagnostic, linter, lintGutter } from '@codemirror/lint';
 
@@ -67,14 +68,16 @@ export function computeDiagnostics(view: EditorView, deps: LintDeps): Diagnostic
   const dependsTokenByRequestIndex: Array<{ target: string; from: number; to: number } | null> = [];
   let pendingDepends: { target: string; from: number; to: number } | null = null;
   let requestIndexForLine = -1;
-  let inRequestBlock = false;
+  const blocks = computeRequestBlockIndex(view.state.doc);
+  // Set below a request line until the first blank line, where the body starts.
+  let inRequestHead = false;
 
   for (let lineNo = 1; lineNo <= view.state.doc.lines; lineNo++) {
     const line = view.state.doc.line(lineNo);
     const text = line.text;
 
-    if (isSeparatorLine(text)) {
-      inRequestBlock = false;
+    if (isSeparatorLine(text) || !text.trim()) {
+      inRequestHead = false;
     }
 
     const trimmedStartIndex = text.length - text.trimStart().length;
@@ -111,8 +114,9 @@ export function computeDiagnostics(view: EditorView, deps: LintDeps): Diagnostic
 
     // Only count real request-start method lines; additional method lines within the same
     // request block are treated as invalid (must be separated by a real separator line).
-    if (lineType === 'MethodLine' && isMethodLine(text)) {
-      if (inRequestBlock) {
+    const block = blocks[requestIndexForLine + 1]?.line === line.from;
+    if (block || (lineType === 'MethodLine' && isMethodLine(text))) {
+      if (!block && inRequestHead) {
         const from = line.from + trimmedStartIndex;
         const to = Math.min(line.to, from + text.trimStart().length);
         diagnostics.push({
@@ -121,27 +125,21 @@ export function computeDiagnostics(view: EditorView, deps: LintDeps): Diagnostic
           severity: 'warning',
           message: 'Only one request line allowed per block; add a separator (### ...) before the next request or comment it out'
         });
-      } else {
+      } else if (block) {
         requestIndexForLine++;
-        inRequestBlock = true;
+        inRequestHead = true;
 
         if (pendingDepends) {
           dependsTokenByRequestIndex[requestIndexForLine] = pendingDepends;
           pendingDepends = null;
         }
-
-        // Method-line diagnostics (must include URL-ish token after method)
-        const methodMatch = text.trimStart().match(/^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+(\S+)/i);
-        if (!methodMatch) {
-          const from = line.from + trimmedStartIndex;
-          const to = Math.min(line.to, from + text.trimStart().length);
-          diagnostics.push({
-            from,
-            to,
-            severity: 'warning',
-            message: 'Method line should include a URL (e.g. GET https://example.com)'
-          });
-        }
+      } else if (/^\s*\S+\s*$/.test(text)) {
+        diagnostics.push({
+          from: line.from + trimmedStartIndex,
+          to: line.to,
+          severity: 'warning',
+          message: 'Method line should include a URL (e.g. GET https://example.com)'
+        });
       }
     }
   }

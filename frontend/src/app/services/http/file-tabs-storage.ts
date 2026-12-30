@@ -35,7 +35,7 @@ export function saveFileTabsToStorage(
   // History files retain full responses; tab autosaves must stay small.
   let responseBudget = 256_000;
   const compactTabs = files.map((file) => {
-    const { savedContent: _savedContent, ...rest } = file;
+    const { savedContent: _savedContent, sessionVariables: _session, ...rest } = file;
     const responseData: FileTab['responseData'] = {};
     for (const [index, response] of Object.entries(file.responseData)) {
       const size = (response.body?.length ?? 0) + (response.requestPreview?.body?.length ?? 0)

@@ -32,24 +32,6 @@ export function parseFileScopedEnv(bucket: string): { env: string; filePath: str
   return { env, filePath };
 }
 
-export function isFileScopedEnv(bucket: string): boolean {
-  return parseFileScopedEnv(bucket) !== null;
-}
-
-/** Lookup order: file+env, file+default, env, default (deduplicated). */
-export function secretLookupChain(filePath: string | null | undefined, env: string | null | undefined): string[] {
-  const normalized = normalizeEnvName(env);
-  const chain: string[] = [];
-  const push = (b: string) => {
-    if (b && !chain.includes(b)) chain.push(b);
-  };
-  push(fileScopedEnv(filePath, normalized));
-  push(fileScopedEnv(filePath, 'default'));
-  push(normalized);
-  push('default');
-  return chain;
-}
-
 export function fileBaseName(filePath: string): string {
   const parts = (filePath || '').split(/[\\/]/).filter(Boolean);
   return parts.length ? parts[parts.length - 1] : filePath;

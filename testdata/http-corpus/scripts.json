@@ -1,0 +1,41 @@
+{
+  "displayName": "",
+  "environments": {},
+  "groups": [],
+  "requests": [
+    {
+      "method": "GET",
+      "url": "/a",
+      "headers": {},
+      "preScript": "< {\n  setVar(\"early\", \"1\");\n}",
+      "postScript": "> {\n  // brace in comment }\n  const s = \"}\", r = /[}]\\}/, t = `}`;\n  assert(s === \"}\");\n}",
+      "options": {}
+    },
+    {
+      "title": "one line",
+      "method": "GET",
+      "url": "/b",
+      "headers": {},
+      "preScript": "< { setVar(\"x\", \"1\") }",
+      "postScript": "> {% client.test(\"ok\", function () { return \"}\"; }); %}",
+      "options": {}
+    },
+    {
+      "title": "marker on its own line",
+      "method": "GET",
+      "url": "/c",
+      "headers": {},
+      "postScript": ">\n{\n  log();\n}",
+      "options": {}
+    },
+    {
+      "title": "xml is not a script",
+      "method": "POST",
+      "url": "/xml",
+      "headers": {},
+      "body": "<?xml version=\"1.0\"?>\n<root>\n  <a>1</a>\n</root>",
+      "options": {}
+    }
+  ],
+  "variables": {}
+}

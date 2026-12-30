@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap");
-
 // Global stylesheet entrypoint.
 //
 // This file used to be a single ~1,900-line stylesheet; it's now split into
@@ -27,16 +25,16 @@
 //   editor-syntax             – CodeMirror + response-viewer syntax classes
 //                                (must stay global — see file header comment)
 //   transient-ui              – global tooltip, toasts, spinner
-@import "styles/tokens";
-@import "styles/reset-base-utilities";
-@import "styles/layout-shell";
-@import "styles/primitives-surfaces";
-@import "styles/primitives-buttons";
-@import "styles/primitives-inputs";
-@import "styles/primitives-table";
-@import "styles/primitives-tabs";
-@import "styles/primitives-indicators";
-@import "styles/primitives-modal";
-@import "styles/widget-active-run";
-@import "styles/editor-syntax";
-@import "styles/transient-ui";
+@use "styles/tokens";
+@use "styles/reset-base-utilities";
+@use "styles/layout-shell";
+@use "styles/primitives-surfaces";
+@use "styles/primitives-buttons";
+@use "styles/primitives-inputs";
+@use "styles/primitives-table";
+@use "styles/primitives-tabs";
+@use "styles/primitives-indicators";
+@use "styles/primitives-modal";
+@use "styles/widget-active-run";
+@use "styles/editor-syntax";
+@use "styles/transient-ui";

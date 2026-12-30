@@ -78,7 +78,16 @@ func Execute(input ExecuteInput) (ExecuteOutput, error) {
 	}
 
 	for k, v := range input.Headers {
-		req.Header.Set(k, v)
+		for i, one := range strings.Split(v, "\n") {
+			if i == 0 {
+				req.Header.Set(k, one)
+			} else {
+				req.Header.Add(k, one)
+			}
+		}
+		if strings.EqualFold(k, "Host") && v != "" {
+			req.Host = v // net/http ignores a Host entry in Header
+		}
 	}
 
 	if input.SetDefaultContentType && ShouldSetDefaultContentType(req.Header.Get("Content-Type"), input.RawBody) {
@@ -89,7 +98,7 @@ func Execute(input ExecuteInput) (ExecuteOutput, error) {
 		req.Header.Set("User-Agent", input.DefaultUserAgent)
 	}
 
-	out.RequestHeaders = flattenHeaders(req.Header, false)
+	out.RequestHeaders = FlattenHeaders(req.Header, false)
 
 	var dnsStart, dnsEnd, connectStart, connectEnd, tlsStart, tlsEnd, firstByteTime time.Time
 	startTime := time.Now()
@@ -150,24 +159,30 @@ func Execute(input ExecuteInput) (ExecuteOutput, error) {
 
 	out.StatusCode = resp.StatusCode
 	out.StatusText = resp.Status
-	out.ResponseHeaders = flattenHeaders(resp.Header, true)
+	out.ResponseHeaders = FlattenHeaders(resp.Header, true)
 	out.Body = respBody
 	out.Size = int64(len(respBody))
 
 	return out, nil
 }
 
-func flattenHeaders(headers http.Header, lowercaseKeys bool) map[string]string {
+// FlattenHeaders reduces headers to one string per name without losing
+// repeats. Response values are comma-joined as RFC 9110 allows, except
+// Set-Cookie, which cannot be; it and request headers are newline-joined.
+func FlattenHeaders(headers http.Header, response bool) map[string]string {
 	flat := make(map[string]string, len(headers))
 	for k, values := range headers {
 		if len(values) == 0 {
 			continue
 		}
-		key := k
-		if lowercaseKeys {
-			key = strings.ToLower(k)
+		sep := "\n"
+		if response && !strings.EqualFold(k, "Set-Cookie") {
+			sep = ", "
 		}
-		flat[key] = values[0]
+		if response {
+			k = strings.ToLower(k)
+		}
+		flat[k] = strings.Join(values, sep)
 	}
 	return flat
 }

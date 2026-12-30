@@ -139,7 +139,7 @@
 }
 
 .console-panel__logs {
-  font-family: var(--rr-font-mono), 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-family: var(--rr-font-mono), 'JetBrains Mono Variable', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 }
 
 .console-panel__viewport .overflow-auto {
@@ -174,7 +174,7 @@
 .log-entry {
   padding: 4px 10px;
   border-bottom: 1px solid var(--rr-border-color);
-  font-family: var(--rr-font-mono), 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-family: var(--rr-font-mono), 'JetBrains Mono Variable', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   font-size: 11px;
   line-height: 1.4;
 
@@ -269,7 +269,8 @@
 // --- Empty state ---
 
 .console-empty {
-  height: 100%;
+  min-height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -525,12 +526,12 @@
 }
 
 .mock-log-terminal {
-  background: #09090b !important; // Sleek dark slate terminal background
+  background: var(--rr-surface-1);
   border-top: none;
   font-family: var(--rr-font-mono, monospace);
 
   .log-entry {
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid var(--rr-border-divider-color);
     padding: 6px 12px;
 
     .log-meta {
@@ -570,7 +571,7 @@
   margin: 0;
 
   code {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--rr-surface-3);
     padding: 2px 4px;
     border-radius: 4px;
     font-family: var(--rr-font-mono, monospace);

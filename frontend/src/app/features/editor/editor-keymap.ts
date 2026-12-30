@@ -1,5 +1,5 @@
 import { keymap } from '@codemirror/view';
-import type { Extension } from '@codemirror/state';
+import { Prec, type Extension } from '@codemirror/state';
 import type { EditorState } from '@codemirror/state';
 
 function toggleLineCommentAndAdvance(view: { state: EditorState; dispatch: (tr: any) => void }): boolean {
@@ -57,7 +57,18 @@ export interface EditorKeymapOptions {
 }
 
 export function createEditorKeymap(opts: EditorKeymapOptions): Extension {
-  return keymap.of([
+  // CodeMirror's own Mod-Enter inserts a blank line, so ours must come first.
+  return [Prec.high(keymap.of([
+    {
+      key: 'Mod-Enter',
+      run: view => {
+        const requestIndex = opts.getRequestIndexAtPos(view.state, view.state.selection.main.head);
+        if (requestIndex === null) return false;
+        opts.onExecuteRequest(requestIndex);
+        return true;
+      }
+    },
+  ])), keymap.of([
     {
       key: 'Mod-/',
       run: toggleLineCommentAndAdvance
@@ -166,14 +177,5 @@ export function createEditorKeymap(opts: EditorKeymapOptions): Extension {
         return true;
       }
     },
-    {
-      key: 'Mod-Enter',
-      run: view => {
-        const requestIndex = opts.getRequestIndexAtPos(view.state, view.state.selection.main.head);
-        if (requestIndex === null) return false;
-        opts.onExecuteRequest(requestIndex);
-        return true;
-      }
-    },
-  ]);
+  ])];
 }

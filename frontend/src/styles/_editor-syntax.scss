@@ -174,10 +174,6 @@ html[data-theme="light"] .cm-line.cm-script-line {
   background-color: transparent;
 }
 
-html[data-theme="light"] .cm-http-comment {
-  color: #6b7280 !important;
-}
-
 .cm-http-method {
   font-weight: 700;
 }
@@ -189,6 +185,10 @@ html[data-theme="light"] .cm-http-comment {
 .cm-http-method--head { color: var(--rr-http-head) !important; }
 .cm-http-method--options { color: var(--rr-http-options) !important; }
 .cm-http-method--trace { color: var(--rr-text-secondary) !important; }
+.cm-http-method--graphql,
+.cm-http-method--websocket,
+.cm-http-method--ws,
+.cm-http-method--grpc { color: var(--rr-accent) !important; }
 .cm-http-method--connect { color: var(--rr-text-secondary) !important; }
 
 .cm-http-header {
@@ -216,7 +216,7 @@ html[data-theme="light"] .cm-http-comment {
 }
 
 .cm-load-key {
-  color: #a5b4fc;
+  color: var(--rr-accent-light);
   font-weight: 600;
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -248,13 +248,13 @@ html[data-theme="light"] .cm-http-comment {
 
 /* Comment lines (# but not ###): dimmed and italic */
 .cm-http-comment {
-  color: #7a7a85 !important;
+  color: var(--rr-syntax-comment) !important;
   font-style: italic;
 }
 
 /* Lightweight JSON highlighting inside payload lines */
 .cm-json-key {
-  color: #a5b4fc !important;
+  color: var(--rr-accent-light) !important;
   font-weight: 600;
 }
 
@@ -300,38 +300,38 @@ html[data-theme="light"] .cm-http-comment {
 
 /* Script block syntax highlighting */
 .cm-script-marker {
-  color: #c678dd !important;
+  color: var(--rr-syntax-keyword) !important;
   font-weight: 700;
 }
 
 .cm-js-keyword {
-  color: #c678dd !important;
+  color: var(--rr-syntax-keyword) !important;
 }
 
 .cm-js-builtin {
-  color: #e5c07b !important;
+  color: var(--rr-syntax-builtin) !important;
 }
 
 .cm-js-helper {
-  color: #61afef !important;
+  color: var(--rr-syntax-function) !important;
   font-weight: 600;
 }
 
 .cm-js-string {
-  color: #98c379 !important;
+  color: var(--rr-syntax-string) !important;
 }
 
 .cm-js-number {
-  color: #d19a66 !important;
+  color: var(--rr-syntax-number) !important;
 }
 
 .cm-js-comment {
-  color: #7a7a85 !important;
+  color: var(--rr-syntax-comment) !important;
   font-style: italic;
 }
 
 .cm-js-function {
-  color: #61afef !important;
+  color: var(--rr-syntax-function) !important;
 }
 
 .gutter-chain-icon,
@@ -364,7 +364,7 @@ html[data-theme="light"] .cm-http-comment {
   justify-content: center;
 
   &:hover {
-    color: #4ade80;
+    color: var(--rr-success-light);
     background: rgba(16, 185, 129, 0.1);
   }
 

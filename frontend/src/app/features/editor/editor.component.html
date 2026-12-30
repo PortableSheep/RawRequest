@@ -10,14 +10,9 @@
 	<div #editor class="editor__surface rr-mono"></div>
 
 	@if (isBusy()) {
-		<div class="editor__busy-scrim" data-testid="editor-busy-scrim">
-			<div class="editor__busy-badge" role="status" aria-live="polite">
-				<span class="editor__busy-spinner" aria-hidden="true"></span>
-				<span>Request running — editor locked</span>
-				<kbd class="editor__busy-kbd">Esc</kbd>
-				<span class="editor__busy-hint">to cancel</span>
-			</div>
-		</div>
+		<!-- Dim + lock the editor while a request runs; the run status itself
+		     lives in the centered active-request card, so no badge here. -->
+		<div class="editor__busy-scrim" data-testid="editor-busy-scrim" aria-hidden="true"></div>
 	}
 
 	@if (editorContextMenu.show) {

@@ -1,0 +1,28 @@
+:host { display: block; font-size: 12px; }
+
+.timing__row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 72px;
+  gap: 10px;
+  align-items: center;
+  height: 26px;
+}
+
+.timing__track { position: relative; height: 10px; border-radius: 3px; background: var(--rr-surface-3); }
+
+.timing__bar {
+  position: absolute;
+  inset-block: 0;
+  min-width: 2px;
+  border-radius: 3px;
+  background: var(--rr-primary);
+  &[data-phase='dns'] { background: #a855f7; }
+  &[data-phase='tcp'] { background: #3b82f6; }
+  &[data-phase='tls'] { background: #10b981; }
+  &[data-phase='wait'] { background: #f59e0b; }
+  &[data-phase='download'] { background: #f43f5e; }
+}
+
+.timing__value { text-align: right; font-variant-numeric: tabular-nums; }
+.timing__total { margin: 8px 0 0; font-weight: 600; }
+.timing__empty { margin: 0; color: var(--rr-text-secondary); }

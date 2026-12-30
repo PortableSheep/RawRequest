@@ -1119,6 +1119,26 @@ Content-Type: application/json
 }
 
 ###############################################################################
+# 24. AUTH, GENERATED VALUES AND RESPONSE REFERENCES
+###############################################################################
+
+### Basic auth, with a generated id
+@name whoami
+@auth basic ada lovelace
+GET https://httpbun.com/basic-auth/ada/lovelace
+X-Request-Id: {{$uuid}}
+
+> {
+  test('is signed in', () => {
+    expect(response.status).to.equal(200);
+  });
+}
+
+### Use an earlier response without a script
+@depends whoami
+GET https://httpbun.com/get?status={{whoami.response.status}}
+
+###############################################################################
 # END OF EXAMPLES
 ###############################################################################
 # This file is a "kitchen sink" playground for the app. It’s meant to be runnable
@@ -1142,7 +1162,8 @@ Content-Type: application/json
 # - setHeader(name, value) → Inject/override an outgoing header
 # - updateRequest(patch)   → Modify URL/method/body/headers during scripts
 # - delay(ms)              → Awaitable delay helper for async flows
-# - assert(condition,msg)  → Throw when assertions fail
+# - assert(condition,msg)  → Record a passed or failed test
+# - test(name, fn), expect → Postman and Bruno style tests
 # - console.log/warn/error → Log messages to console
 # - response.status        → HTTP status code
 # - response.headers       → Response headers object

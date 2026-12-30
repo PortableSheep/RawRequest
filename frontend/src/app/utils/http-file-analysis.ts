@@ -1,10 +1,10 @@
-export const METHOD_LINE_REGEX = /^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE|CONNECT)\s+/i;
+export const METHODS = 'GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE|CONNECT|GRAPHQL|WEBSOCKET|WS|GRPC';
+export const METHOD_LINE_REGEX = new RegExp(`^(${METHODS})\\s+`, 'i');
 export const DEPENDS_LINE_REGEX = /^@depends\s+/i;
 export const LOAD_LINE_REGEX = /^@load\s+/i;
 export const MOCK_LINE_REGEX = /^@mock\s*/i;
-export const ANNOTATION_LINE_REGEX = /^@(name|depends|load|timeout|no-history|mock|mockinit)\s*/i;
-export const SEPARATOR_LINE_REGEX = /^\s*###\s+\S/;
-export const SEPARATOR_PREFIX_REGEX = /^\s*###\s+/;
+export const ANNOTATION_LINE_REGEX =
+  /^@(name|depends|group|load|timeout|no-history|no-redirect|no-cookies|no-cookie-jar|insecure|proxy|ca|cert|proto|auth|mockinit|mock|tab)(\s+|$)/i;
 
 export const PLACEHOLDER_REGEX = /\{\{([^}]+)\}\}/g;
 export const SECRET_PLACEHOLDER_REGEX = /^secret:(.+)$/;
@@ -24,16 +24,10 @@ export function isMethodLine(text: string): boolean {
 }
 
 export function isSeparatorLine(text: string): boolean {
-  const trimmed = text.trimStart();
-  if (!SEPARATOR_LINE_REGEX.test(trimmed)) return false;
-
-  // Treat `### <label>` as a separator only when the label isn't just hashes.
-  // This avoids accidentally folding/splitting on visual dividers like:
+  // Rows of hashes are drawn as dividers around a title, not as sections:
   //   ### ########################
-  const label = trimmed.replace(SEPARATOR_PREFIX_REGEX, '').trim();
-  if (!label) return false;
-  if (label.replace(/#/g, '').trim() === '') return false;
-  return true;
+  const trimmed = text.trim();
+  return trimmed === '###' || (trimmed.startsWith('###') && /[^#\s]/.test(trimmed));
 }
 
 export function extractPlaceholders(text: string): PlaceholderMatch[] {

@@ -1,0 +1,39 @@
+{
+  "displayName": "",
+  "environments": {},
+  "groups": [],
+  "requests": [
+    {
+      "name": "one",
+      "method": "GET",
+      "url": "https://x.test/1",
+      "headers": {},
+      "options": {}
+    },
+    {
+      "name": "two",
+      "method": "POST",
+      "url": "https://x.test/2",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "hello",
+      "depends": "one",
+      "options": {}
+    },
+    {
+      "name": "three",
+      "method": "GET",
+      "url": "https://x.test/3",
+      "headers": {},
+      "options": {}
+    },
+    {
+      "method": "GET",
+      "url": "https://x.test/4",
+      "headers": {},
+      "options": {}
+    }
+  ],
+  "variables": {}
+}

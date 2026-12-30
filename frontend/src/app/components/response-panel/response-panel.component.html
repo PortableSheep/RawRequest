@@ -1,417 +1,140 @@
-@let chainItems = getChainItems();
-<div class="response-panel" [class.response-panel--refreshing]="isLoading() && chainItems.length > 0">
-
-    <div class="response-panel__header">
-        <div class="response-panel__header-left">
-            <span class="response-panel__dot" aria-hidden="true"></span>
-            <span class="response-panel__title">Response</span>
-            @if (chainItems.length) {
-                <span class="response-panel__count" aria-label="Chain item count">
-                    {{ chainItems.length }}
-                </span>
-            }
-        </div>
-        @if (chainItems.length) {
-            <span class="response-panel__header-right">
-                {{ chainItems.length }} request{{ chainItems.length === 1 ? '' : 's' }} in chain
-            </span>
+@let current = entry();
+<div class="response" [class.response--stale]="isLoading() && current && !live.active()">
+  <header class="response__head">
+    @if (isLoading()) {
+      <span class="response__title" role="status">{{ live.connected() ? 'Connected' : live.active() ? 'Receiving' : 'Running' }}</span>
+      <span class="response__space"></span>
+      <button type="button" class="rr-btn rr-btn--danger" [disabled]="cancelling()" (click)="cancel()" title="Esc">
+        {{ cancelling() ? 'Stopping…' : live.connected() ? 'Disconnect' : 'Cancel' }}
+      </button>
+    } @else if (current) {
+      <span [class]="statusClass(current)">{{ statusLabel(current) }}</span>
+      @if (current.response?.status) {
+        <span class="response__fact">{{ current.response!.responseTime }} ms</span>
+        @if (current.response!.size !== undefined) {
+          <span class="response__fact">{{ formatBytes(current.response!.size) }}</span>
         }
-    </div>
+      }
+      <span class="response__space"></span>
+      <select #copyAsMenu class="response__copy-as" aria-label="Copy request as code" (change)="copyAs(copyAsMenu, current)">
+        <option value="" selected disabled>Copy as…</option>
+        @for (format of codeFormats; track format.id) { <option [value]="format.id">{{ format.label }}</option> }
+      </select>
+      <button type="button" class="rr-btn rr-btn--ghost" (click)="replayRequest.emit(current)">Run again</button>
+    } @else {
+      <span class="response__title">Response</span>
+    }
+  </header>
 
-    @if (isLoading() && chainItems.length) {
-        <div class="response-panel__refresh-bar" role="progressbar" aria-label="Request running">
-            <div class="response-panel__refresh-bar-fill"></div>
-        </div>
+  @if (isLoading()) {
+    @let progress = downloadProgress();
+    <div class="response__progress" role="progressbar" aria-label="Request running"
+      [class.response__progress--known]="progress && progress.total > 0">
+      <div [style.width.%]="progress && progress.total > 0 ? (progress.downloaded / progress.total) * 100 : null"></div>
+    </div>
+    @if (progress && progress.downloaded > 0) {
+      <p class="response__download">Downloading: {{ formatBytes(progress.downloaded) }}{{ progress.total > 0 ? ' of ' + formatBytes(progress.total) : '' }}</p>
+    }
+  }
+
+  @if (live.active() && isLoading()) {
+    <div class="response__panel"><app-live-session></app-live-session></div>
+  } @else if (current) {
+    @if (entries().length > 1) {
+      <ol class="steps" aria-label="Requests in this run">
+        @for (step of entries(); track step.id; let i = $index) {
+          <li>
+            <button type="button" class="steps__item" [attr.aria-current]="step.id === current.id ? 'true' : null" (click)="selectedId.set(step.id)">
+              <span class="steps__number">{{ i + 1 }}</span>
+              <span class="steps__method" [attr.data-method]="step.request.method">{{ step.request.method }}</span>
+              <span class="steps__name" [title]="step.request.url">{{ step.request.name || step.label }}</span>
+              <span [class]="statusClass(step)">{{ statusLabel(step) }}</span>
+              <span class="steps__time">{{ step.response?.status ? step.response!.responseTime + ' ms' : '' }}</span>
+            </button>
+          </li>
+        }
+      </ol>
     }
 
-    <div class="response-panel__body rr-no-scrollbar">
-        @if (isLoading() && !chainItems.length) {
-            @let progress = downloadProgress();
-            <div class="response-panel__state">
-                <div class="spinner rr-color-accent"></div>
-                @if (progress && progress.downloaded > 0) {
-                    <p>Downloading response…</p>
-                    <div class="response-panel__progress">
-                        <div
-                            class="response-panel__progress-fill"
-                            [style.width.%]="progress.total > 0 ? (progress.downloaded / progress.total * 100) : 50"
-                            [class.response-panel__progress-fill--pulse]="progress.total <= 0"
-                        ></div>
-                    </div>
-                    <p class="response-panel__state-subtle">
-                        @if (progress.total > 0) {
-                            {{ formatBytes(progress.downloaded) }} / {{ formatBytes(progress.total) }}
-                        } @else {
-                            {{ formatBytes(progress.downloaded) }} downloaded
-                        }
-                    </p>
-                } @else {
-                    <p>Executing request…</p>
-                }
-            </div>
-        } @else if (!chainItems.length && !isLoading()) {
-            <div class="response-panel__state response-panel__state--idle">
-                <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--lg response-panel__empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.636 5.636l2.121 2.121m8.486 8.486l2.121 2.121M5.636 18.364l2.121-2.121m8.486-8.486l2.121-2.121"/>
-                </svg>
-                <p>Waiting for a request to run.</p>
-            </div>
-        } @else if (chainItems.length) {
-            <div class="response-panel__list">
-                @if (chainItems.length > 1) {
-                    <div class="chain-pipeline">
-                        @for (entry of chainItems; track entry.id; let idx = $index) {
-                            <button
-                                type="button"
-                                class="chain-pipeline__node"
-                                [class.chain-pipeline__node--active]="expandedEntryId() === entry.id"
-                                [class.chain-pipeline__node--success]="entry.response && entry.response.status < 400"
-                                [class.chain-pipeline__node--error]="entry.response && entry.response.status >= 400"
-                                (click)="toggleEntry(entry.id)"
-                                [title]="'Jump to: ' + (entry.request.name || entry.label)"
-                            >
-                                <span class="chain-pipeline__circle">
-                                    <span class="chain-pipeline__circle-text">{{ idx + 1 }}</span>
-                                </span>
-                                <span class="chain-pipeline__label">
-                                    <span class="chain-pipeline__method" [attr.data-method]="entry.request.method">
-                                        {{ entry.request.method }}
-                                    </span>
-                                    <span class="chain-pipeline__name">{{ entry.request.name || entry.label }}</span>
-                                </span>
-                            </button>
-                            @if (idx < chainItems.length - 1) {
-                                <div
-                                    class="chain-pipeline__connector"
-                                    [class.chain-pipeline__connector--success]="entry.response && entry.response.status < 400"
-                                    [class.chain-pipeline__connector--error]="entry.response && entry.response.status >= 400"
-                                    aria-hidden="true"
-                                ></div>
-                            }
-                        }
-                    </div>
-                }
+    @if (current.response?.error; as error) {
+      <p class="notice" [class.notice--error]="!current.response!.skipped && !current.response!.cancelled" role="alert">
+        {{ error }}
+        @if (missingSecret(error); as key) { <button type="button" class="rr-btn rr-btn--ghost" (click)="panels.openSecretsModal(key)">Add this secret</button> }
+      </p>
+    }
+    @for (warning of current.response?.warnings; track $index) { <p class="notice notice--warning">{{ warning }}</p> }
 
-                @for (entry of chainItems; track entry.id; let idx = $index) {
-                    <article class="response-entry" [class.response-entry--open]="expandedEntryId() === entry.id">
-                        <div
-                            class="response-entry__header"
-                            role="button"
-                            tabindex="0"
-                            [attr.aria-expanded]="expandedEntryId() === entry.id"
-                            [attr.aria-controls]="'response-entry-details-' + entry.id"
-                            (click)="toggleEntry(entry.id)"
-                            (keydown.enter)="onHeaderActivateKey($event, entry.id)"
-                            (keydown.space)="onHeaderActivateKey($event, entry.id)"
-                        >
-                            <div class="response-entry__left">
-                                <span class="response-entry__index rr-mono">{{ (idx + 1) | number:'2.0' }}</span>
-                                <div class="response-entry__meta">
-                                    <div class="response-entry__name" [title]="entry.request.name || entry.label">
-                                        {{ entry.request.name || entry.label }}
-                                    </div>
-                                    <div class="response-entry__sub">
-                                        <span class="response-entry__method rr-mono" [attr.data-method]="entry.request.method">
-                                            {{ entry.request.method }}
-                                        </span>
-                                        <span class="response-entry__url" [title]="entry.request.url">
-                                            {{ entry.request.url }}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="response-entry__right">
-                                @if (entry.response) {
-                                    <button
-                                        type="button"
-                                        class="rr-btn rr-btn--ghost response-entry__replay"
-                                        [disabled]="isLoading()"
-                                        [title]="isLoading() ? 'A request is already running' : 'Replay this request'"
-                                        (click)="onReplay(entry, $event)"
-                                    >
-                                        Replay
-                                    </button>
-                                }
-
-                                @if (entry.response && entry.response.assertions?.length) {
-                                    @let passedCount = countAssertionsPassed(entry.response.assertions);
-                                    @let failedCount = countAssertionsFailed(entry.response.assertions);
-                                    <div class="assertion-badge rr-mono" [class.assertion-badge--all-passed]="failedCount === 0" [class.assertion-badge--has-failed]="failedCount > 0">
-                                        <span class="assertion-badge__pass" title="Passed assertions">✓ {{ passedCount }}</span>
-                                        @if (failedCount > 0) {
-                                            <span class="assertion-badge__fail" title="Failed assertions">✗ {{ failedCount }}</span>
-                                        }
-                                    </div>
-                                }
-
-                                <span [ngClass]="getStatusClass(entry)">{{ getStatusLabel(entry) }}</span>
-
-                                @if (entry.response) {
-                                    <span class="response-entry__time rr-mono" [title]="'Total: ' + entry.response!.responseTime + 'ms'">
-                                        {{ entry.response!.responseTime }}ms
-                                    </span>
-                                    @if (entry.response!.size !== undefined) {
-                                        <span class="response-entry__size rr-mono">{{ formatSize(entry.response!.size) }}</span>
-                                    }
-                                }
-
-                                <span class="response-entry__chev" aria-hidden="true">
-                                    @if (expandedEntryId() === entry.id) {
-                                        <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 15.75 7.5-7.5 7.5 7.5" /></svg>
-                                    } @else {
-                                        <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
-                                    }
-                                </span>
-                            </div>
-                        </div>
-
-                        @if (expandedEntryId() === entry.id) {
-                            <div class="response-entry__details" [id]="'response-entry-details-' + entry.id">
-                                <div class="response-entry__section">
-                                    <button type="button" class="response-entry__section-toggle" [attr.aria-expanded]="!isRequestCollapsed(entry.id)" (click)="toggleRequestSection(entry.id)">
-                                        <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--sm response-entry__section-chev" [class.response-entry__section-chev--open]="!isRequestCollapsed(entry.id)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-                                        Request Details
-                                    </button>
-
-                                    @if (!isRequestCollapsed(entry.id)) {
-                                        <div class="response-entry__section-body">
-                                            @let reqHeaders = entry.request.headers | keyvalue;
-                                            @if (reqHeaders.length) {
-                                                <div class="response-entry__block response-entry__block--headers">
-                                                    <span class="response-entry__block-title">Headers</span>
-                                                    <ul class="response-entry__kv">
-                                                        @for (kv of reqHeaders; track kv.key) {
-                                                            <li class="response-entry__kv-row">
-                                                                <span class="response-entry__kv-key rr-mono">{{ kv.key }}</span>
-                                                                <span class="response-entry__kv-val">{{ kv.value }}</span>
-                                                            </li>
-                                                        }
-                                                    </ul>
-                                                </div>
-                                            }
-
-                                            @if (entry.request.body) {
-                                                <div class="response-entry__block">
-                                                    <span class="response-entry__block-title">Body</span>
-                                                    <app-virtual-response-body [body]="entry.request.body"></app-virtual-response-body>
-                                                </div>
-                                            }
-                                        </div>
-                                    }
-                                </div>
-
-                                <div class="response-entry__section response-entry__section--response">
-                                    @if (entry.response) {
-                                        @if (entry.response!.assertions?.length) {
-                                            <div class="response-entry__block">
-                                                <button type="button" class="response-entry__section-toggle response-entry__section-toggle--full" [attr.aria-expanded]="!isAssertionsCollapsed(entry.id, entry.response!.assertions)" (click)="toggleAssertionsSection(entry.id, entry.response!.assertions)">
-                                                    <span class="response-entry__section-toggle-left">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--sm response-entry__section-chev" [class.response-entry__section-chev--open]="!isAssertionsCollapsed(entry.id, entry.response!.assertions)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-                                                        Assertions
-                                                    </span>
-
-                                                    @let passedCount = countAssertionsPassed(entry.response!.assertions);
-                                                    @let failedCount = countAssertionsFailed(entry.response!.assertions);
-
-                                                    <span class="response-entry__assertions-summary rr-mono" [attr.data-failed]="failedCount > 0 ? 'true' : 'false'">
-                                                        {{ passedCount }} passed · {{ failedCount }} failed
-                                                    </span>
-                                                </button>
-
-                                                @if (!isAssertionsCollapsed(entry.id, entry.response!.assertions)) {
-                                                    <ul class="response-entry__assertions">
-                                                        @for (a of entry.response!.assertions; track $index) {
-                                                            <li class="response-entry__assertion">
-                                                                <span class="response-entry__assertion-tag rr-mono" [class.response-entry__assertion-tag--pass]="a.passed" [class.response-entry__assertion-tag--fail]="!a.passed">
-                                                                    {{ a.passed ? 'PASS' : 'FAIL' }}
-                                                                </span>
-                                                                <div class="response-entry__assertion-text">
-                                                                    <div class="response-entry__assertion-msg">{{ a.message }}</div>
-                                                                    @if (a.stage) {
-                                                                        <div class="response-entry__assertion-stage rr-mono">{{ a.stage }}</div>
-                                                                    }
-                                                                </div>
-                                                            </li>
-                                                        }
-                                                    </ul>
-                                                }
-                                            </div>
-                                        }
-
-                                        @if (entry.response!.timing) {
-                                            <div class="response-entry__block">
-                                                <span class="response-entry__block-title">Timing Breakdown</span>
-                                                <div class="timing-waterfall">
-                                                    @let t = entry.response!.timing!;
-                                                    @let total = t.total > 0 ? t.total : 1;
-
-                                                    @if (t.dnsLookup > 0) {
-                                                        <div class="timing-waterfall__row" [attr.data-tooltip]="'DNS Lookup: ' + t.dnsLookup + 'ms'">
-                                                            <span class="timing-waterfall__label">DNS</span>
-                                                            <div class="timing-waterfall__track">
-                                                                <div class="timing-waterfall__bar timing-waterfall__bar--dns" [style.left.%]="0" [style.width.%]="(t.dnsLookup / total) * 100"></div>
-                                                            </div>
-                                                            <span class="timing-waterfall__value rr-mono">{{ t.dnsLookup }}ms</span>
-                                                        </div>
-                                                    }
-
-                                                    @if (t.tcpConnect > 0) {
-                                                        <div class="timing-waterfall__row" [attr.data-tooltip]="'TCP Connect: ' + t.tcpConnect + 'ms'">
-                                                            <span class="timing-waterfall__label">Connect</span>
-                                                            <div class="timing-waterfall__track">
-                                                                <div class="timing-waterfall__bar timing-waterfall__bar--tcp" [style.left.%]="(t.dnsLookup / total) * 100" [style.width.%]="(t.tcpConnect / total) * 100"></div>
-                                                            </div>
-                                                            <span class="timing-waterfall__value rr-mono">{{ t.tcpConnect }}ms</span>
-                                                        </div>
-                                                    }
-
-                                                    @if (t.tlsHandshake > 0) {
-                                                        <div class="timing-waterfall__row" [attr.data-tooltip]="'TLS Handshake: ' + t.tlsHandshake + 'ms'">
-                                                            <span class="timing-waterfall__label">TLS</span>
-                                                            <div class="timing-waterfall__track">
-                                                                <div class="timing-waterfall__bar timing-waterfall__bar--tls" [style.left.%]="((t.dnsLookup + t.tcpConnect) / total) * 100" [style.width.%]="(t.tlsHandshake / total) * 100"></div>
-                                                            </div>
-                                                            <span class="timing-waterfall__value rr-mono">{{ t.tlsHandshake }}ms</span>
-                                                        </div>
-                                                    }
-
-                                                    @let waitTime = t.timeToFirstByte - (t.dnsLookup + t.tcpConnect + t.tlsHandshake);
-                                                    @if (waitTime > 0) {
-                                                        <div class="timing-waterfall__row" [attr.data-tooltip]="'Wait (TTFB): ' + waitTime + 'ms'">
-                                                            <span class="timing-waterfall__label">Wait</span>
-                                                            <div class="timing-waterfall__track">
-                                                                <div class="timing-waterfall__bar timing-waterfall__bar--ttfb" [style.left.%]="(t.timeToFirstByte - waitTime) / total * 100" [style.width.%]="(waitTime / total) * 100"></div>
-                                                            </div>
-                                                            <span class="timing-waterfall__value rr-mono">{{ waitTime }}ms</span>
-                                                        </div>
-                                                    }
-
-                                                    @if (t.contentTransfer > 0) {
-                                                        <div class="timing-waterfall__row" [attr.data-tooltip]="'Download: ' + t.contentTransfer + 'ms'">
-                                                            <span class="timing-waterfall__label">Download</span>
-                                                            <div class="timing-waterfall__track">
-                                                                <div class="timing-waterfall__bar timing-waterfall__bar--download" [style.left.%]="(t.timeToFirstByte / total) * 100" [style.width.%]="(t.contentTransfer / total) * 100"></div>
-                                                            </div>
-                                                            <span class="timing-waterfall__value rr-mono">{{ t.contentTransfer }}ms</span>
-                                                        </div>
-                                                    }
-                                                </div>
-                                            </div>
-                                        }
-
-                                        <div class="response-entry__grid">
-                                            @if (entry.response!.headers['content-type']) {
-                                                <div class="response-entry__grid-item">
-                                                    <span class="response-entry__block-title">Content-Type</span>
-                                                    <p class="response-entry__text">{{ entry.response!.headers['content-type'] }}</p>
-                                                </div>
-                                            }
-                                        </div>
-
-                                        <div class="response-entry__block response-entry__block--headers">
-                                            <span class="response-entry__block-title">Headers</span>
-                                            @let resHeaders = entry.response!.headers | keyvalue;
-                                            @if (resHeaders.length) {
-                                                <ul class="response-entry__kv">
-                                                    @for (kv of resHeaders; track kv.key) {
-                                                        <li class="response-entry__kv-row">
-                                                            <span class="response-entry__kv-key rr-mono">{{ kv.key }}</span>
-                                                            <span class="response-entry__kv-val">{{ kv.value }}</span>
-                                                        </li>
-                                                    }
-                                                </ul>
-                                            } @else {
-                                                <p class="response-entry__muted">No response headers</p>
-                                            }
-                                        </div>
-
-                                        <div class="response-entry__block response-entry__block--body">
-                                            <div class="response-entry__block-head">
-                                                <span class="response-entry__block-title">Body</span>
-                                                @if (!entry.response!.isBinary) {
-                                                    <button
-                                                        type="button"
-                                                        class="rr-btn rr-btn--ghost response-entry__copy"
-                                                        [attr.data-state]="getCopyState(entry.id)"
-                                                        (click)="copyResponseBody(entry.id, entry.response!.body)"
-                                                        [disabled]="!entry.response!.body"
-                                                        aria-label="Copy response body"
-                                                    >
-                                                        @switch (getCopyState(entry.id)) {
-                                                            @case ('copied') {
-                                                                <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--sm rr-icon--success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
-                                                                <span>Copied</span>
-                                                            }
-                                                            @case ('error') {
-                                                                <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--sm rr-icon--danger" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
-                                                                <span>Failed</span>
-                                                            }
-                                                            @default {
-                                                                <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--sm rr-icon--primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                                                                <span>Copy</span>
-                                                            }
-                                                        }
-                                                    </button>
-                                                }
-                                            </div>
-
-                                            @if (entry.response!.isBinary) {
-                                                <div class="response-entry__binary-info">
-                                                    <div class="response-entry__binary-icon">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                                                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                                                            <polyline points="14 2 14 8 20 8"/>
-                                                            <line x1="16" y1="13" x2="8" y2="13"/>
-                                                            <line x1="16" y1="17" x2="8" y2="17"/>
-                                                        </svg>
-                                                    </div>
-                                                    <p class="response-entry__binary-label">Binary response</p>
-                                                    <p class="response-entry__binary-type">{{ entry.response!.contentType || 'Unknown type' }}</p>
-                                                    @if (entry.response!.size) {
-                                                        <p class="response-entry__binary-size">{{ formatBytes(entry.response!.size) }}</p>
-                                                    }
-                                                    <button
-                                                        type="button"
-                                                        class="rr-btn rr-btn--primary response-entry__save-binary"
-                                                        (click)="saveBinaryResponse(entry)"
-                                                        [attr.data-state]="getSaveState(entry.id)"
-                                                    >
-                                                        @switch (getSaveState(entry.id)) {
-                                                            @case ('saving') {
-                                                                <span>Saving…</span>
-                                                            }
-                                                            @case ('saved') {
-                                                                <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
-                                                                <span>Saved</span>
-                                                            }
-                                                            @case ('error') {
-                                                                <span>Save failed</span>
-                                                            }
-                                                            @default {
-                                                                <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                                                    <polyline points="7 10 12 15 17 10"/>
-                                                                    <line x1="12" y1="15" x2="12" y2="3"/>
-                                                                </svg>
-                                                                <span>Save to file</span>
-                                                            }
-                                                        }
-                                                    </button>
-                                                </div>
-                                            } @else {
-                                                <app-virtual-response-body [body]="entry.response!.body || ''"></app-virtual-response-body>
-                                            }
-                                        </div>
-                                    } @else {
-                                        <p class="response-entry__muted">Awaiting response...</p>
-                                    }
-                                </div>
-                            </div>
-                        }
-                    </article>
-                }
-            </div>
-        }
+    <div class="tabs" role="tablist" aria-label="Response" (keydown)="onTabKey($event)">
+      @for (t of tabs(); track t.id) {
+        <button type="button" role="tab" class="tabs__tab" [attr.data-tab]="t.id" [attr.aria-selected]="tab() === t.id"
+          [tabindex]="tab() === t.id ? 0 : -1" (click)="tab.set(t.id)">
+          {{ t.label }}
+          @if (t.badge) { <span class="tabs__badge" [class.tabs__badge--alert]="t.alert">{{ t.badge }}</span> }
+        </button>
+      }
     </div>
+
+    <div class="response__panel" role="tabpanel">
+      @switch (tab()) {
+        @case ('body') {
+          @if (current.response && !current.response.error) {
+            <app-body-view [response]="current.response" [url]="current.request.url"></app-body-view>
+          } @else {
+            <p class="response__empty">There is no response body.</p>
+          }
+        }
+        @case ('headers') {
+          <div class="response__scroll"><app-header-table [headers]="current.response?.headers" empty="No response headers"></app-header-table></div>
+        }
+        @case ('tests') {
+          <div class="response__scroll">
+            <ul class="tests">
+              @for (a of current.response?.assertions; track $index) {
+                <li class="tests__item" [class.tests__item--failed]="!a.passed">
+                  <strong>{{ a.passed ? 'Passed' : 'Failed' }}</strong>
+                  <span>{{ a.message }}</span>
+                </li>
+              }
+            </ul>
+            @if (!current.response?.assertions?.length) {
+              <p>This request has no tests. Add a script after it:</p>
+              <pre class="tests__example">{{ testExample }}</pre>
+            }
+          </div>
+        }
+        @case ('timing') {
+          <div class="response__scroll">
+            @if (current.response?.timing; as timing) { <app-timing-chart [timing]="timing"></app-timing-chart> }
+            @else { <p>No timing was recorded.</p> }
+          </div>
+        }
+        @case ('request') {
+          <div class="response__scroll sent">
+            <p class="sent__url"><span class="steps__method" [attr.data-method]="current.request.method">{{ current.request.method }}</span> {{ current.request.url }}</p>
+            @if (current.response?.redirects?.length) {
+              <h4>Redirects</h4>
+              <ol class="sent__redirects">
+                @for (hop of current.response!.redirects; track $index) { <li>{{ hop.status }} {{ hop.url }}</li> }
+              </ol>
+            }
+            <h4>Headers</h4>
+            <app-header-table [headers]="current.request.headers" empty="No headers"></app-header-table>
+            @if (current.request.body) {
+              <h4>Body</h4>
+              <app-virtual-response-body [body]="current.request.body"></app-virtual-response-body>
+            }
+          </div>
+        }
+      }
+    </div>
+  } @else if (!isLoading()) {
+    <div class="response__idle">
+      <p>Run a request to see its response here.</p>
+      <dl>
+        <div><dt><kbd>{{ shortcutHint('app:run') }}</kbd></dt><dd>Run the request at the cursor</dd></div>
+        <div><dt><kbd>{{ shortcutHint('app:toggleCommandPalette') }}</kbd></dt><dd>Find a request, file or command</dd></div>
+        <div><dt>Paste</dt><dd>A cURL command turns into a request</dd></div>
+      </dl>
+    </div>
+  }
 </div>

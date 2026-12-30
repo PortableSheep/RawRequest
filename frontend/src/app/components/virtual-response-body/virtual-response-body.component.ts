@@ -1,30 +1,56 @@
-import { Component, input, computed, ViewChild, effect, untracked, signal, OnDestroy, ChangeDetectionStrategy, inject, ChangeDetectorRef, AfterViewInit } from '@angular/core';
+import { Component, Pipe, PipeTransform, input, computed, ViewChild, effect, untracked, signal, OnDestroy, ChangeDetectionStrategy, inject, ChangeDetectorRef, AfterViewInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CdkVirtualScrollViewport, ScrollingModule } from '@angular/cdk/scrolling';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Subscription } from 'rxjs';
+import { htmlToText, markHtml } from '../../utils/mark-text';
 import { SyntaxHighlightWorkerService, HighlightResult } from '../../services/syntax-highlight-worker.service';
+
+/** Renders a line's trusted markup with search matches marked. */
+@Pipe({ name: 'markedLine', pure: true })
+export class MarkedLinePipe implements PipeTransform {
+  private readonly sanitizer = inject(DomSanitizer);
+  transform(html: string, query: string): SafeHtml {
+    return this.sanitizer.bypassSecurityTrustHtml(markHtml(html, query));
+  }
+}
 
 interface HighlightedLine {
   lineNumber: number;
-  content: string | SafeHtml;
+  /** Escaped HTML, possibly with highlighting spans. */
+  content: string;
   continuation?: boolean;
 }
 
 @Component({
   selector: 'app-virtual-response-body',
   standalone: true,
-  imports: [CommonModule, ScrollingModule],
+  imports: [CommonModule, ScrollingModule, MarkedLinePipe],
   templateUrl: './virtual-response-body.component.html',
   styleUrls: ['./virtual-response-body.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class VirtualResponseBodyComponent implements OnDestroy, AfterViewInit {
   private highlightService = inject(SyntaxHighlightWorkerService);
-  private sanitizer = inject(DomSanitizer);
   private cdr = inject(ChangeDetectorRef);
   
   body = input<string>('');
+  /** Text to find; matches are marked. */
+  query = input<string>('');
+  /** Which of `matches` is the current one. */
+  activeMatch = input<number>(0);
+
+  /** Indexes of the lines that contain the query. */
+  readonly matches = computed(() => {
+    const needle = this.query().toLowerCase();
+    if (!needle) return [];
+    const found: number[] = [];
+    this.lines().forEach((line, index) => {
+      if (htmlToText(line.content).toLowerCase().includes(needle)) found.push(index);
+    });
+    return found;
+  });
+  readonly activeLine = computed(() => this.matches()[this.activeMatch()] ?? -1);
   
   @ViewChild(CdkVirtualScrollViewport) viewport?: CdkVirtualScrollViewport;
   
@@ -67,6 +93,10 @@ export class VirtualResponseBodyComponent implements OnDestroy, AfterViewInit {
   });
 
   constructor() {
+    effect(() => {
+      const line = this.activeLine();
+      if (line >= 0) this.viewport?.scrollToIndex(Math.max(0, line - 4), 'auto');
+    });
     effect(() => {
       const bodyText = this.body();
       
@@ -138,7 +168,7 @@ export class VirtualResponseBodyComponent implements OnDestroy, AfterViewInit {
 
     return effectiveLines.map((line, index) => ({
       lineNumber: index + 1,
-      content: this.sanitizer.bypassSecurityTrustHtml(line)
+      content: line
     }));
   }
   

@@ -1,0 +1,32 @@
+< {
+  setVar("early", "1");
+}
+GET /a
+
+> {
+  // brace in comment }
+  const s = "}", r = /[}]\}/, t = `}`;
+  assert(s === "}");
+}
+
+### one line
+GET /b
+< { setVar("x", "1") }
+
+> {% client.test("ok", function () { return "}"; }); %}
+
+### marker on its own line
+GET /c
+
+>
+{
+  log();
+}
+
+### xml is not a script
+POST /xml
+
+<?xml version="1.0"?>
+<root>
+  <a>1</a>
+</root>

@@ -6,7 +6,6 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import {
   extractDependsTarget,
   extractMethodFromLine,
-  isMethodLine,
   isSeparatorLine
 } from '../../utils/http-file-analysis';
 import { getJsDecorationsForSegment, getNonScriptLineDecorations } from './editor.highlighter.logic';
@@ -219,7 +218,7 @@ export function createRequestHighlighter() {
         const lineDecorations: Array<{ at: number; cls: string }> = [];
         let inScript = false;
         let scriptBraceDepth = 0;
-        let inRequestBlock = false;
+        const requestLines = new Set(computeRequestBlockIndex(view.state.doc).map((b) => b.line));
 
         const tree = syntaxTree(view.state);
         const { from: vpFrom, to: vpTo } = view.viewport;
@@ -232,8 +231,6 @@ export function createRequestHighlighter() {
         for (let i = 1; i < startLine; i++) {
           const text = view.state.doc.line(i).text;
           const trimmedText = text.trimStart();
-          if (isSeparatorLine(text)) { inRequestBlock = false; }
-          if (isMethodLine(text) && !inRequestBlock) { inRequestBlock = true; }
           const scriptStartMatch = trimmedText.match(/^([<>])\s*\{/);
           if (scriptStartMatch && !inScript) {
             inScript = true;
@@ -273,10 +270,6 @@ export function createRequestHighlighter() {
           const text = line.text;
           const trimmedText = text.trimStart();
           const leadingWhitespace = text.length - trimmedText.length;
-
-          if (isSeparatorLine(text)) {
-            inRequestBlock = false;
-          }
 
           const resolvePos = line.from + Math.min(leadingWhitespace, Math.max(0, text.length - 1));
           const resolved = tree.resolve(resolvePos, 1);
@@ -384,21 +377,18 @@ export function createRequestHighlighter() {
             }
           }
 
+          const isRequestStart = requestLines.has(line.from);
           const nonScript = getNonScriptLineDecorations({
             lineFrom: line.from,
             text,
             leadingWhitespace,
-            lineNodeName,
+            lineNodeName: isRequestStart ? 'MethodLine' : lineNodeName,
             nodeText: view.state.doc.sliceString(resolved.from, resolved.to),
-            isRequestStart: isMethodLine(text) && !inRequestBlock,
+            isRequestStart,
             nextRequestMethod
           });
           decorations.push(...nonScript.decorations);
           lineDecorations.push(...nonScript.lineDecorations);
-
-          if (isMethodLine(text) && !inRequestBlock) {
-            inRequestBlock = true;
-          }
         }
 
         const entries: Array<{ from: number; to: number; deco: Decoration }> = [];

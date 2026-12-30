@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -55,11 +56,34 @@ func DiscoverHttpFiles(root string) ([]string, error) {
 	return files, nil
 }
 
-// ResolveFilePath resolves a potentially relative file path against the workspace root.
-// If the file path is absolute, it is returned as-is.
-func ResolveFilePath(workspace, file string) string {
-	if filepath.IsAbs(file) {
-		return file
+// ResolveFilePath resolves file against the workspace root. Paths that leave
+// the workspace (including through symlinks) and files that are not .http are
+// refused, so an assistant cannot be talked into touching other files.
+func ResolveFilePath(workspace, file string) (string, error) {
+	root, err := filepath.Abs(workspace)
+	if err != nil {
+		return "", err
 	}
-	return filepath.Join(workspace, file)
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+	path := file
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	path = filepath.Clean(path)
+	// The file may not exist yet, so resolve links on its directory.
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	} else if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		path = filepath.Join(dir, filepath.Base(path))
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%s is outside the workspace %s", file, root)
+	}
+	if !strings.EqualFold(filepath.Ext(path), ".http") {
+		return "", fmt.Errorf("%s is not a .http file", file)
+	}
+	return path, nil
 }

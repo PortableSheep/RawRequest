@@ -99,7 +99,7 @@ func (a *App) StartMockServer(content string, filePath string, port int, dbPath 
 // StopMockServer stops the running mock server.
 func (a *App) StopMockServer() error {
 	err := mockserver.StopMockServer()
-	
+
 	guiMockMu.Lock()
 	guiMockRunning = false
 	guiMockPort = 0

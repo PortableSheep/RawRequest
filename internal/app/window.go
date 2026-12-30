@@ -36,11 +36,8 @@ func (a *App) MigrateResponsesFromRunLocationToHttpFile(fileID string, httpFileP
 		return "", err
 	}
 
-	dir := filepath.Dir(httpFilePath)
-	base := filepath.Base(httpFilePath)
-	name := strings.TrimSuffix(base, filepath.Ext(base))
-	destDir := filepath.Join(dir, name+".responses")
-	if err := os.MkdirAll(destDir, 0755); err != nil {
+	destDir := responsesDirFor(httpFilePath)
+	if err := ensureResponsesDir(destDir); err != nil {
 		return "", err
 	}
 
@@ -85,7 +82,7 @@ func (a *App) MigrateResponsesFromRunLocationToHttpFile(fileID string, httpFileP
 		if err != nil {
 			continue
 		}
-		if err := os.WriteFile(destPath, data, 0644); err != nil {
+		if err := os.WriteFile(destPath, data, 0o600); err != nil {
 			continue
 		}
 		_ = os.Remove(srcPath)
@@ -124,7 +121,7 @@ func (a *App) OpenFileDialog() ([]string, error) {
 	files, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: "Open HTTP File",
 		Filters: []runtime.FileFilter{
-			{DisplayName: "HTTP Files", Pattern: "*.http"},
+			{DisplayName: "HTTP Files", Pattern: "*.http;*.rest"},
 			{DisplayName: "All Files", Pattern: "*"},
 		},
 	})
@@ -134,35 +131,28 @@ func (a *App) OpenFileDialog() ([]string, error) {
 	return files, nil
 }
 
-func (a *App) OpenImportFileDialog() (string, error) {
-	file, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "Import Postman Collection",
+// OpenImportFilesDialog lets the user pick exports from other API clients.
+func (a *App) OpenImportFilesDialog() ([]string, error) {
+	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Import Postman, Insomnia or OpenAPI files",
 		Filters: []runtime.FileFilter{
-			{DisplayName: "Postman Collection (*.json)", Pattern: "*.json"},
+			{DisplayName: "API exports (*.json, *.yaml, *.yml)", Pattern: "*.json;*.yaml;*.yml"},
 			{DisplayName: "All Files", Pattern: "*"},
 		},
 	})
-	if err != nil {
-		return "", err
-	}
-	return file, nil
 }
 
 func (a *App) OpenImportDirectoryDialog() (string, error) {
-	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "Import Bruno Collection",
-	})
-	if err != nil {
-		return "", err
-	}
-	return dir, nil
+	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Import Bruno Collection"})
 }
 
-func (a *App) ImportFromPath(path string) (*importers.ImportResult, error) {
-	if path == "" {
+// ImportPaths converts exports selected together, merging environments into
+// the collections they were selected with.
+func (a *App) ImportPaths(paths []string) (*importers.ImportResult, error) {
+	if len(paths) == 0 {
 		return nil, errors.New("no path provided")
 	}
-	return importers.ImportFromPath(path)
+	return importers.ImportPaths(paths)
 }
 
 func (a *App) ReadFileContents(filePath string) (string, error) {
@@ -415,46 +405,6 @@ func (a *App) checkWatchedFiles() {
 			"content":  string(data),
 		})
 	}
-}
-
-func (a *App) SaveResponseFile(httpFilePath string, responseJson string) (string, error) {
-	if httpFilePath == "" {
-		return "", errors.New("no http file path provided")
-	}
-	dir := filepath.Dir(httpFilePath)
-	base := filepath.Base(httpFilePath)
-	name := strings.TrimSuffix(base, filepath.Ext(base))
-	// Save to {httpFileName}.responses/ subfolder
-	responsesDir := filepath.Join(dir, name+".responses")
-	if err := os.MkdirAll(responsesDir, 0755); err != nil {
-		return "", err
-	}
-	timestamp := time.Now().Format("20060102-150405")
-	outName := fmt.Sprintf("response-%s.json", timestamp)
-	outPath := filepath.Join(responsesDir, outName)
-	if err := os.WriteFile(outPath, []byte(responseJson), 0644); err != nil {
-		return "", err
-	}
-	return outPath, nil
-}
-
-func (a *App) SaveResponseFileToRunLocation(fileID string, responseJson string) (string, error) {
-	if fileID == "" {
-		return "", errors.New("no file id provided")
-	}
-	appDir := a.getAppDir()
-	safe := a.sanitizeFileID(fileID)
-	responsesDir := filepath.Join(appDir, "responses", safe+".responses")
-	if err := os.MkdirAll(responsesDir, 0755); err != nil {
-		return "", err
-	}
-	timestamp := time.Now().Format("20060102-150405")
-	outName := fmt.Sprintf("response-%s.json", timestamp)
-	outPath := filepath.Join(responsesDir, outName)
-	if err := os.WriteFile(outPath, []byte(responseJson), 0644); err != nil {
-		return "", err
-	}
-	return outPath, nil
 }
 
 func (a *App) ShowSaveDialog(defaultName string) (string, error) {

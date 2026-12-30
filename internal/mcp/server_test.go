@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"rawrequest/internal/cli"
@@ -71,6 +72,7 @@ func TestHandleListRequests(t *testing.T) {
 	filePath := writeTestFile(t, testHTTPFile)
 
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -117,6 +119,7 @@ func TestHandleListRequests(t *testing.T) {
 
 func TestHandleListRequestsFileNotFound(t *testing.T) {
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -140,6 +143,7 @@ func TestHandleListEnvironments(t *testing.T) {
 	filePath := writeTestFile(t, testHTTPFile)
 
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -190,6 +194,7 @@ func TestHandleListEnvironments(t *testing.T) {
 
 func TestHandleSetVariable(t *testing.T) {
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -217,6 +222,7 @@ func TestHandleSetVariable(t *testing.T) {
 
 func TestHandleSetVariablePersistsAcrossCalls(t *testing.T) {
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -243,6 +249,7 @@ func TestHandleRunRequestNotFound(t *testing.T) {
 	filePath := writeTestFile(t, testHTTPFile)
 
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -290,6 +297,7 @@ GET %s
 	filePath := writeTestFile(t, content)
 
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -361,6 +369,7 @@ Authorization: Bearer {{request1.response.body.token}}
 	filePath := writeTestFile(t, content)
 
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -466,16 +475,8 @@ func TestResolveSecrets(t *testing.T) {
 	}
 }
 
-// TestHandleRunRequest_FileVariablePrecedenceOverEnvironment is a regression
-// test for a divergence between CLI and MCP modes: MCP previously merged
-// environment-profile variables directly into the runner's variable map via
-// unconditional SetVariable calls, which silently overwrote same-named
-// file-level (and session) variables. CLI mode has always kept environment
-// variables in a separate lower-priority tier, so file/session variables win
-// on a collision. This test locks in that both modes now agree: a file-level
-// global variable takes precedence over a same-named environment-profile
-// variable.
-func TestHandleRunRequest_FileVariablePrecedenceOverEnvironment(t *testing.T) {
+// The active environment overrides file-level variables, as in the CLI and app.
+func TestHandleRunRequest_EnvironmentOverridesFileVariable(t *testing.T) {
 	const httpFile = `
 @apiKey = fileValue
 
@@ -497,6 +498,7 @@ GET {{baseUrl}}/thing?key={{apiKey}}
 	filePath := writeTestFile(t, content)
 
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -515,13 +517,14 @@ GET {{baseUrl}}/thing?key={{apiKey}}
 	if result.IsError {
 		t.Fatalf("unexpected tool error: %v", result.Content)
 	}
-	if gotKey != "fileValue" {
-		t.Fatalf("expected file-level variable to win over environment-profile variable, got key=%q", gotKey)
+	if gotKey != "envValue" {
+		t.Fatalf("expected the environment to override the file-level variable, got key=%q", gotKey)
 	}
 }
 
 func TestHandleGuideResource(t *testing.T) {
 	h := &handlers{
+		workspace:   "/",
 		defaultEnv:  "default",
 		version:     "test",
 		sessionVars: make(map[string]string),
@@ -555,4 +558,80 @@ func searchString(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+func TestRunRequestKeepsVariablesInTheirFile(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.Query().Get("t"))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"a.http": "@token = from-a\n### r\n@name r\nGET " + srv.URL + "?t={{token}}\n\n> {\n  setVar('captured', 'a-only');\n}\n",
+		"b.http": "@token = from-b\n### r\n@name r\nGET " + srv.URL + "?t={{token}}\n### c\n@name c\nGET " + srv.URL + "?t={{captured}}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := &handlers{workspace: dir, sessionVars: map[string]string{}}
+	run := func(file, name string) string {
+		req := mcp.CallToolRequest{}
+		req.Params.Arguments = map[string]interface{}{"file": file, "name": name}
+		res, err := h.handleRunRequest(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Content[0].(mcp.TextContent).Text
+	}
+	run("a.http", "r")
+	run("b.http", "r")
+	if out := run("b.http", "c"); !strings.Contains(out, "no value for {{captured}}") {
+		t.Errorf("a script variable leaked between files: %s", out)
+	}
+	if len(got) != 2 || got[0] != "from-a" || got[1] != "from-b" {
+		t.Fatalf("sent tokens %v", got)
+	}
+
+	h.allowHosts = []string{"api.example.com"}
+	if out := run("a.http", "r"); !strings.Contains(out, "--allow-host") || len(got) != 2 {
+		t.Errorf("host allowlist not applied: %s", out)
+	}
+}
+
+func TestRunRequestRedactsSecrets(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(r.Header.Get("X-Token")))
+	}))
+	defer srv.Close()
+	path := writeTestFile(t, "### r\n@name r\nGET "+srv.URL+"\nX-Token: {{secret:k}}\n")
+	h := &handlers{workspace: filepath.Dir(path), sessionVars: map[string]string{}, secretResolver: &mockSecretResolver{secrets: map[string]map[string]string{"default": {"k": "hunter22"}}}}
+	req := mcp.CallToolRequest{}
+	req.Params.Arguments = map[string]interface{}{"name": "r"}
+	res, err := h.handleRunRequest(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := res.Content[0].(mcp.TextContent).Text; strings.Contains(out, "hunter22") || !strings.Contains(out, `"status": 200`) {
+		t.Fatalf("secret leaked or request failed: %s", out)
+	}
+}
+
+func TestResolveFilePathIsConfined(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "x.http"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	for _, bad := range []string{"../x.http", filepath.Join(outside, "x.http"), "link/x.http", "notes.txt"} {
+		if got, err := ResolveFilePath(dir, bad); err == nil {
+			t.Errorf("%s resolved to %s", bad, got)
+		}
+	}
+	if _, err := ResolveFilePath(dir, "new.http"); err != nil {
+		t.Error(err)
+	}
 }

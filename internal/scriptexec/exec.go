@@ -1,9 +1,9 @@
 package scriptexec
 
 import (
+	"context"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	sh "rawrequest/internal/scripthelpers"
@@ -13,13 +13,12 @@ import (
 	"github.com/dop251/goja"
 )
 
-var vmPool = sync.Pool{
-	New: func() interface{} {
-		return goja.New()
-	},
-}
+// DefaultTimeout bounds a script's running time, not counting delay().
+const DefaultTimeout = 30 * time.Second
 
 type Dependencies struct {
+	Context           context.Context // cancels the script; may be nil
+	Timeout           time.Duration   // 0 means DefaultTimeout
 	VariablesSnapshot func() map[string]string
 	GetVar            func(key string) (string, bool)
 	SetVar            func(key, value string)
@@ -49,16 +48,34 @@ func Execute(cleanScript string, ctx *sr.ExecutionContext, stage string, deps De
 		}()
 	}
 
-	sleepFn := deps.Sleep
-	if sleepFn == nil {
-		sleepFn = time.Sleep
+	runCtx := deps.Context
+	if runCtx == nil {
+		runCtx = context.Background()
+	}
+	limit := deps.Timeout
+	if limit <= 0 {
+		limit = DefaultTimeout
 	}
 
-	vm := vmPool.Get().(*goja.Runtime)
-	defer func() {
-		vm.ClearInterrupt()
-		vmPool.Put(vm)
-	}()
+	// Each script gets its own VM so globals cannot leak between scripts.
+	vm := goja.New()
+	deadline := time.AfterFunc(limit, func() { vm.Interrupt(fmt.Sprintf("script stopped after %s", limit)) })
+	defer deadline.Stop()
+	defer context.AfterFunc(runCtx, func() { vm.Interrupt("script cancelled") })()
+
+	sleepFn := func(d time.Duration) {
+		deadline.Stop()
+		defer deadline.Reset(limit)
+		if deps.Sleep != nil {
+			deps.Sleep(d)
+			return
+		}
+		select {
+		case <-time.After(d):
+		case <-runCtx.Done():
+		}
+	}
+
 	_ = vm.Set("context", ctx)
 
 	// Provide top-level aliases commonly used by scripts/examples.
@@ -175,7 +192,9 @@ func Execute(cleanScript string, ctx *sr.ExecutionContext, stage string, deps De
 		log("error", sh.BuildMessageFromArgs(call.Arguments))
 		return goja.Undefined()
 	})
+	_ = console.Set("debug", console.Get("log"))
 	_ = vm.Set("console", console)
+	installLibrary(vm, cleanScript)
 
 	// A script that crashes can't vouch for the response, so surface it as a
 	// failed assertion in addition to the console error.

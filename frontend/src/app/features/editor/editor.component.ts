@@ -23,11 +23,12 @@ import {
 } from './editor.component.logic';
 import { computeMinimalReplace } from './editor.diff-replace';
 import {
+  computeRequestBlockIndex,
   computeRequestIndexAtPosFallback,
   findRequestIndexByPos,
   RequestBlock
 } from './editor-request-indexer.logic';
-import { writeClipboardText, readClipboardText } from './editor-clipboard.utils';
+import { writeClipboardText, readClipboardText } from '../../utils/clipboard';
 import {
   buildEditorThemeExtension,
   createDependsLinker,
@@ -40,6 +41,10 @@ import {
 } from './editor.extensions';
 
 import type { SecretIndex } from '../../services/secret.service';
+import { ToastService } from '../../services/toast.service';
+import { isSeparatorLine } from '../../utils/http-file-analysis';
+import { curlToHttp } from '../../utils/curl-parser';
+import { padRequestBlock, requestInsertPosition } from '../../utils/http-text';
 import { ThemeService } from '../../services/theme.service';
 import {
   extractDependsTarget,
@@ -80,10 +85,10 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   private lastFileId: string | null = null;
   private autocompleteCompartment = new Compartment();
   private lintCompartment = new Compartment();
-  private readOnlyCompartment = new Compartment();
   private themeCompartment = new Compartment();
   private executedRequestHighlightCompartment = new Compartment();
   private readonly themeService = inject(ThemeService);
+  private readonly toast = inject(ToastService);
   private readonly searchService = inject(EditorSearchService);
   private readonly ws = inject(WorkspaceStateService);
 
@@ -172,13 +177,10 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     effect(() => {
       const activeIndex = this.executingRequestIndex();
       const disableAll = this.isBusy();
+      // Keep gutter play buttons disabled while a run is in flight (clicking
+      // queues instead), but do NOT make the editor read-only — the request
+      // snapshot is captured at dispatch time, so users can keep editing.
       this.updateExecutingIndicator(activeIndex, disableAll);
-      // Make editor read-only while a request is running
-      if (this.editorView) {
-        this.editorView.dispatch({
-          effects: this.readOnlyCompartment.reconfigure(EditorState.readOnly.of(disableAll))
-        });
-      }
     });
 
     // Update autocomplete + lint when relevant inputs change (debounced to avoid blocking scroll / main thread)
@@ -317,6 +319,10 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
       this.closeEditorContextMenu();
       return;
     }
+    if (this.pasteCurl(text, this.editorView)) {
+      this.closeEditorContextMenu();
+      return;
+    }
     const { from, to } = this.getSelectionRange();
     this.editorView.dispatch({
       changes: { from, to, insert: text },
@@ -340,10 +346,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
         basicSetup,
         rawRequestHttpSupport,
         createRequestBlockIndexer((blocks) => { this.requestBlockIndex = blocks; }),
-        createRequestGutter(
-          (index) => this.requestExecute.emit(index),
-          () => this.requestBlockIndex
-        ),
+        createRequestGutter((index) => this.requestExecute.emit(index)),
         createRequestFolding(),
         search({ top: true }),
         drawSelection(),
@@ -358,7 +361,6 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
         tooltips({ position: 'fixed' }),
         this.createVariableHoverTooltip(),
         this.lintCompartment.of(this.createLintExtensions()),
-        this.readOnlyCompartment.of(EditorState.readOnly.of(this.isBusy())),
         Prec.highest(
           keymap.of([
             {
@@ -404,11 +406,12 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
           ])
         ),
         createEditorKeymap({
-          getRequestIndexAtPos: (state, pos) => this.getRequestIndexAtPos(state, pos),
+          getRequestIndexAtPos: (state, pos) => this.getRunnableIndexAtPos(state, pos),
           onExecuteRequest: (index) => this.requestExecute.emit(index)
         }),
         
         EditorView.domEventHandlers({
+          paste: (event, view) => this.pasteCurl(event.clipboardData?.getData('text/plain') ?? '', view),
           mousedown: (event, view) => {
             // Guard against scroll jumps when focus returns to the editor.
             if (!view.hasFocus) {
@@ -561,6 +564,26 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     this.searchService.init(this.editorView, this.wrapperContainer.nativeElement);
   }
 
+  /** Pastes a curl command as a request, when the cursor is on a blank or ### line. */
+  private pasteCurl(text: string, view: EditorView): boolean {
+    const { from, to } = view.state.selection.main;
+    const line = view.state.doc.lineAt(from).text;
+    if (view.state.readOnly || from !== to || (line.trim() && !isSeparatorLine(line))) return false;
+    const block = curlToHttp(text);
+    if (!block) return false;
+    const doc = view.state.doc.toString();
+    const at = requestInsertPosition(doc, from);
+    const insert = padRequestBlock(doc, at, block);
+    view.dispatch({
+      changes: { from: at, insert },
+      selection: { anchor: at + insert.trimEnd().length }, // so Mod-Enter runs it
+      scrollIntoView: true,
+      userEvent: 'input.paste',
+    });
+    this.toast.info('Pasted the cURL command as a request');
+    return true;
+  }
+
   openSearchUi(showReplace: boolean) {
     this.searchService.openSearchUi(showReplace);
   }
@@ -671,5 +694,12 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     const fastResult = findRequestIndexByPos(this.requestBlockIndex, pos);
     if (fastResult !== null) return fastResult;
     return computeRequestIndexAtPosFallback(state.doc, pos, this.requests().length);
+  }
+
+  /** Lines between requests, such as a ### title, run the request below them. */
+  private getRunnableIndexAtPos(state: EditorState, pos: number): number | null {
+    return this.getRequestIndexAtPos(state, pos)
+      ?? computeRequestBlockIndex(state.doc).find((block) => block.from > pos)?.index
+      ?? null;
   }
 }

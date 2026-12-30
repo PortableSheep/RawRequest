@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -24,35 +25,57 @@ func StartServiceServer(opts *cli.Options) error {
 		}
 	}
 
-	app := NewApp()
-	svc := &httpService{app: app}
-	mux := http.NewServeMux()
-	svc.registerRoutes(mux)
-
-	server := &http.Server{
-		Addr:              addr,
-		Handler:           withServiceCORS(mux),
-		ReadHeaderTimeout: 10 * time.Second,
+	token := os.Getenv(cli.ServiceTokenEnv)
+	managed := token != "" // started by the app or `rawrequest load`
+	_ = os.Unsetenv(cli.ServiceTokenEnv)
+	if !managed {
+		var err error
+		if token, err = cli.NewServiceToken(); err != nil {
+			return err
+		}
 	}
 
-	// Background parent-death detection loop to ensure child service exits if the GUI app dies/exits
-	go func() {
-		ticker := time.NewTicker(1 * time.Second)
-		defer ticker.Stop()
-		for range ticker.C {
-			if os.Getppid() == 1 {
-				fmt.Println("Parent process died. Terminating RawRequest service...")
-				os.Exit(0)
-			}
-		}
-	}()
+	svc := &httpService{app: NewApp(), token: token}
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           svc.handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
 
-	fmt.Fprintf(os.Stderr, "RawRequest service listening on http://%s\n", addr)
-	return server.ListenAndServe()
+	if managed {
+		go exitWithParent()
+		fmt.Fprintf(os.Stderr, "RawRequest service listening on http://%s\n", listener.Addr())
+	} else {
+		fmt.Fprintf(os.Stderr, "RawRequest service listening on http://%s\nSend this header with every request:\n  Authorization: Bearer %s\n", listener.Addr(), token)
+	}
+	return server.Serve(listener)
+}
+
+// exitWithParent stops a managed service once the process that started it is
+// gone. The original parent may legitimately be PID 1, as in a container.
+func exitWithParent() {
+	parent := os.Getppid()
+	for range time.Tick(time.Second) {
+		if os.Getppid() != parent {
+			os.Exit(0)
+		}
+	}
 }
 
 type httpService struct {
-	app *App
+	app   *App
+	token string
+}
+
+// handler is the full stack: access control in front of the routes.
+func (s *httpService) handler() http.Handler {
+	mux := http.NewServeMux()
+	s.registerRoutes(mux)
+	return withAccessControl(s.token, mux)
 }
 
 // registerRoutes wires every transport route to its handler. GET-only
@@ -68,20 +91,18 @@ func (s *httpService) registerRoutes(mux *http.ServeMux) {
 		mux.HandleFunc(pattern, requirePostMethod(handler))
 	}
 
-	post("/v1/send-request", s.handleSendRequest)
-	post("/v1/send-request-with-id", s.handleSendRequestWithID)
-	post("/v1/send-request-with-timeout", s.handleSendRequestWithTimeout)
-	post("/v1/execute-requests", s.handleExecuteRequests)
-	post("/v1/execute-requests-with-id", s.handleExecuteRequestsWithID)
+	post("/v1/run", s.handleRun)
+	post("/v1/session-send", s.handleSessionSend)
+	post("/v1/list-cookies", s.handleListCookies)
+	post("/v1/clear-session", s.handleClearSession)
 	post("/v1/cancel-request", s.handleCancelRequest)
 	post("/v1/start-load-test", s.handleStartLoadTest)
-	post("/v1/set-variable", s.handleSetVariable)
-	post("/v1/get-variable", s.handleGetVariable)
 	post("/v1/get-script-logs", s.handleGetScriptLogs)
 	post("/v1/clear-script-logs", s.handleClearScriptLogs)
 	post("/v1/record-script-log", s.handleRecordScriptLog)
 	post("/v1/load-file-history-from-dir", s.handleLoadFileHistoryFromDir)
 	post("/v1/load-file-history-from-run-location", s.handleLoadFileHistoryFromRunLocation)
+	post("/v1/clear-file-history", s.handleClearFileHistory)
 	post("/v1/save-response-file", s.handleSaveResponseFile)
 	post("/v1/save-response-file-to-run-location", s.handleSaveResponseFileToRunLocation)
 
@@ -96,15 +117,6 @@ func (s *httpService) registerRoutes(mux *http.ServeMux) {
 	post("/v1/verify-master-password", s.handleVerifyMasterPassword)
 	post("/v1/reset-vault", s.handleResetVault)
 	post("/v1/export-secrets", s.handleExportSecrets)
-
-	// Environment management
-	post("/v1/get-environments", s.handleGetEnvironments)
-	post("/v1/set-environment", s.handleSetEnvironment)
-	post("/v1/get-env-variables", s.handleGetEnvVariables)
-	post("/v1/set-env-variable", s.handleSetEnvVariable)
-	post("/v1/get-variables", s.handleGetVariables)
-	post("/v1/add-env-variable", s.handleAddEnvVariable)
-	post("/v1/rename-environment", s.handleRenameEnvironment)
 
 	// Import
 	post("/v1/import-collection", s.handleImportCollection)
@@ -126,25 +138,12 @@ func requirePostMethod(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func withServiceCORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 func (s *httpService) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeServiceText(w, "ok")
+	writeServiceJSON(w, serviceHealth{Status: "ok", Version: Version})
 }
 
 func (s *httpService) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -269,79 +268,6 @@ func decodeBase64Body(encoded string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(encoded)
 }
 
-type sendRequestPayload struct {
-	Method      string `json:"method"`
-	URL         string `json:"url"`
-	HeadersJSON string `json:"headersJson"`
-	Body        string `json:"body"`
-}
-
-func (s *httpService) handleSendRequest(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[sendRequestPayload](w, r)
-	if !ok {
-		return
-	}
-	writeServiceText(w, s.app.sendRequest(payload.Method, payload.URL, payload.HeadersJSON, payload.Body))
-}
-
-type sendRequestWithIDPayload struct {
-	ID          string `json:"id"`
-	Method      string `json:"method"`
-	URL         string `json:"url"`
-	HeadersJSON string `json:"headersJson"`
-	Body        string `json:"body"`
-}
-
-func (s *httpService) handleSendRequestWithID(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[sendRequestWithIDPayload](w, r)
-	if !ok {
-		return
-	}
-	writeServiceText(w, s.app.sendRequestWithID(payload.ID, payload.Method, payload.URL, payload.HeadersJSON, payload.Body))
-}
-
-type sendRequestWithTimeoutPayload struct {
-	ID          string `json:"id"`
-	Method      string `json:"method"`
-	URL         string `json:"url"`
-	HeadersJSON string `json:"headersJson"`
-	Body        string `json:"body"`
-	TimeoutMs   int    `json:"timeoutMs"`
-}
-
-func (s *httpService) handleSendRequestWithTimeout(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[sendRequestWithTimeoutPayload](w, r)
-	if !ok {
-		return
-	}
-	writeServiceText(w, s.app.sendRequestWithTimeout(payload.ID, payload.Method, payload.URL, payload.HeadersJSON, payload.Body, payload.TimeoutMs))
-}
-
-type executeRequestsPayload struct {
-	Requests []map[string]interface{} `json:"requests"`
-}
-
-func (s *httpService) handleExecuteRequests(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[executeRequestsPayload](w, r)
-	if !ok {
-		return
-	}
-	writeServiceText(w, s.app.executeRequests(payload.Requests))
-}
-
-type executeRequestsWithIDPayload struct {
-	ID       string                   `json:"id"`
-	Requests []map[string]interface{} `json:"requests"`
-}
-
-func (s *httpService) handleExecuteRequestsWithID(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[executeRequestsWithIDPayload](w, r)
-	if !ok {
-		return
-	}
-	writeServiceText(w, s.app.executeRequestsWithID(payload.ID, payload.Requests))
-}
-
 type cancelRequestPayload struct {
 	RequestID string `json:"requestId"`
 }
@@ -353,50 +279,6 @@ func (s *httpService) handleCancelRequest(w http.ResponseWriter, r *http.Request
 	}
 	s.app.cancelRequest(payload.RequestID)
 	w.WriteHeader(http.StatusNoContent)
-}
-
-type startLoadTestPayload struct {
-	RequestID      string `json:"requestId"`
-	Method         string `json:"method"`
-	URL            string `json:"url"`
-	HeadersJSON    string `json:"headersJson"`
-	Body           string `json:"body"`
-	LoadConfigJSON string `json:"loadConfigJson"`
-}
-
-func (s *httpService) handleStartLoadTest(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[startLoadTestPayload](w, r)
-	if !ok {
-		return
-	}
-	err := s.app.startLoadTest(payload.RequestID, payload.Method, payload.URL, payload.HeadersJSON, payload.Body, payload.LoadConfigJSON)
-	writeNoContentOrError(w, err, http.StatusBadRequest)
-}
-
-type setVariablePayload struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
-func (s *httpService) handleSetVariable(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[setVariablePayload](w, r)
-	if !ok {
-		return
-	}
-	s.app.SetVariable(payload.Key, payload.Value)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-type getVariablePayload struct {
-	Key string `json:"key"`
-}
-
-func (s *httpService) handleGetVariable(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[getVariablePayload](w, r)
-	if !ok {
-		return
-	}
-	writeServiceText(w, s.app.GetVariable(payload.Key))
 }
 
 func (s *httpService) handleGetScriptLogs(w http.ResponseWriter, r *http.Request) {
@@ -452,6 +334,23 @@ func (s *httpService) handleLoadFileHistoryFromRunLocation(w http.ResponseWriter
 		return
 	}
 	writeServiceText(w, s.app.LoadFileHistoryFromRunLocation(payload.FileID))
+}
+
+type clearFileHistoryPayload struct {
+	FileID       string `json:"fileId"`
+	HttpFilePath string `json:"httpFilePath"`
+}
+
+func (s *httpService) handleClearFileHistory(w http.ResponseWriter, r *http.Request) {
+	payload, ok := decodeJSONBody[clearFileHistoryPayload](w, r)
+	if !ok {
+		return
+	}
+	if err := s.app.ClearFileHistory(payload.FileID, payload.HttpFilePath); err != nil {
+		writeServiceError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 type saveResponseFilePayload struct {
@@ -593,89 +492,6 @@ func (s *httpService) handleExportSecrets(w http.ResponseWriter, r *http.Request
 	writeJSONOrError(w, result, err, http.StatusInternalServerError)
 }
 
-// --- Environment management handlers ---
-
-func (s *httpService) handleGetEnvironments(w http.ResponseWriter, r *http.Request) {
-	if _, ok := decodeJSONBody[struct{}](w, r); !ok {
-		return
-	}
-	writeServiceJSON(w, s.app.GetEnvironments())
-}
-
-type setEnvironmentPayload struct {
-	Env string `json:"env"`
-}
-
-func (s *httpService) handleSetEnvironment(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[setEnvironmentPayload](w, r)
-	if !ok {
-		return
-	}
-	s.app.SetEnvironment(payload.Env)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-type getEnvVariablesPayload struct {
-	Env string `json:"env"`
-}
-
-func (s *httpService) handleGetEnvVariables(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[getEnvVariablesPayload](w, r)
-	if !ok {
-		return
-	}
-	writeServiceJSON(w, s.app.GetEnvVariables(payload.Env))
-}
-
-type setEnvVariablePayload struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
-func (s *httpService) handleSetEnvVariable(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[setEnvVariablePayload](w, r)
-	if !ok {
-		return
-	}
-	s.app.SetEnvVariable(payload.Key, payload.Value)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *httpService) handleGetVariables(w http.ResponseWriter, r *http.Request) {
-	if _, ok := decodeJSONBody[struct{}](w, r); !ok {
-		return
-	}
-	writeServiceJSON(w, s.app.GetVariables())
-}
-
-type addEnvVariablePayload struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
-func (s *httpService) handleAddEnvVariable(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[addEnvVariablePayload](w, r)
-	if !ok {
-		return
-	}
-	s.app.AddEnvVariable(payload.Key, payload.Value)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-type renameEnvironmentPayload struct {
-	OldName string `json:"oldName"`
-	NewName string `json:"newName"`
-}
-
-func (s *httpService) handleRenameEnvironment(w http.ResponseWriter, r *http.Request) {
-	payload, ok := decodeJSONBody[renameEnvironmentPayload](w, r)
-	if !ok {
-		return
-	}
-	s.app.RenameEnvironment(payload.OldName, payload.NewName)
-	w.WriteHeader(http.StatusNoContent)
-}
-
 // --- Import handler ---
 
 type importCollectionPayload struct {
@@ -687,15 +503,14 @@ func (s *httpService) handleImportCollection(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	result, err := s.app.ImportFromPath(payload.Path)
+	result, err := s.app.ImportPaths([]string{payload.Path})
 	writeJSONOrError(w, result, err, http.StatusInternalServerError)
 }
 
 type saveBinaryResponsePayload struct {
 	RequestID string `json:"requestId"`
 	// DestPath is accepted only so a non-empty value can be rejected with a
-	// clear 400: this HTTP endpoint has open CORS ('*') and is reachable by
-	// any local page, so honoring a client-supplied destination path would
+	// clear 400: honoring a client-supplied destination path would
 	// let it write arbitrary files anywhere on disk the process can reach.
 	// The service always writes to its own generated temp file instead.
 	DestPath    string `json:"destPath"`

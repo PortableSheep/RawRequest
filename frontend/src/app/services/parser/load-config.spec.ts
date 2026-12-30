@@ -13,7 +13,7 @@ describe('parser/load-config', () => {
     const cfg = parseLoadConfig("waitMin='100ms' waitMax=\"500ms\" adaptive=true");
     expect(cfg['waitMin']).toBe('100ms');
     expect(cfg['waitMax']).toBe('500ms');
-    expect(cfg['adaptive']).toBe('true');
+    expect(cfg['adaptive']).toBe(true);
   });
 
   it('returns empty config on empty input', () => {

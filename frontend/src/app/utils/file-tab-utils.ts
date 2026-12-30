@@ -7,6 +7,16 @@ export function generateFileId(): string {
   return `file-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/**
+ * A tab is dirty when its editor content differs from the last saved content.
+ * Unsaved (untitled) tabs start with savedContent === content, so they only
+ * become dirty once the user types something.
+ */
+export function isFileDirty(file: FileTab | null | undefined): boolean {
+  if (!file) return false;
+  return file.savedContent !== undefined && file.content !== file.savedContent;
+}
+
 export function normalizeFileTab(file: FileTab): FileTab {
   const envNames = Object.keys(file.environments || {});
   let selectedEnv = file.selectedEnv ?? '';

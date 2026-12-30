@@ -26,22 +26,15 @@ describe('PanelVisibilityService', () => {
       expect(service.showDeleteConfirmModal()).toBe(false);
       expect(service.consoleOpen()).toBe(false);
     });
-
-    it('should report noSidebarOpen as true', () => {
-      expect(service.noSidebarOpen()).toBe(true);
-    });
   });
 
   describe('toggleHistory', () => {
     it('should open history and close other surfaces', () => {
       service.showOutlinePanel.set(true);
-      service.consoleOpen.set(true);
-
       service.toggleHistory();
 
       expect(service.showHistory()).toBe(true);
       expect(service.showOutlinePanel()).toBe(false);
-      expect(service.consoleOpen()).toBe(false);
     });
 
     it('should close history when already open', () => {
@@ -66,13 +59,11 @@ describe('PanelVisibilityService', () => {
   describe('toggleOutlinePanel', () => {
     it('should open outline and close other surfaces', () => {
       service.showHistory.set(true);
-      service.consoleOpen.set(true);
 
       service.toggleOutlinePanel();
 
       expect(service.showOutlinePanel()).toBe(true);
       expect(service.showHistory()).toBe(false);
-      expect(service.consoleOpen()).toBe(false);
     });
 
     it('should close outline when already open', () => {
@@ -105,57 +96,35 @@ describe('PanelVisibilityService', () => {
     });
   });
 
-  describe('toggleConsole', () => {
-    it('should open console and close other surfaces', () => {
-      service.showHistory.set(true);
-      service.showOutlinePanel.set(true);
-
+  describe('console', () => {
+    it('toggles, or follows the forced state', () => {
       service.toggleConsole();
-
       expect(service.consoleOpen()).toBe(true);
-      expect(service.showHistory()).toBe(false);
-      expect(service.showOutlinePanel()).toBe(false);
-    });
-
-    it('should close console when already open', () => {
-      service.consoleOpen.set(true);
-
-      service.toggleConsole();
-
-      expect(service.consoleOpen()).toBe(false);
-    });
-
-    it('should force open and close other surfaces', () => {
-      service.showHistory.set(true);
-
       service.toggleConsole(true);
-
       expect(service.consoleOpen()).toBe(true);
-      expect(service.showHistory()).toBe(false);
+      service.toggleConsole();
+      expect(service.consoleOpen()).toBe(false);
     });
 
-    it('should force close without affecting other surfaces', () => {
-      service.consoleOpen.set(true);
-      service.showHistory.set(true);
-
-      service.toggleConsole(false);
-
-      expect(service.consoleOpen()).toBe(false);
+    it('stays open next to the other panels', () => {
+      service.toggleHistory();
+      service.openConsole('session');
+      expect(service.consoleActiveTab()).toBe('session');
       expect(service.showHistory()).toBe(true);
+      service.toggleOutlinePanel();
+      expect(service.consoleOpen()).toBe(true);
     });
   });
 
   describe('openSecretsModal', () => {
     it('should open secrets and close other surfaces', () => {
       service.showHistory.set(true);
-      service.consoleOpen.set(true);
       service.showOutlinePanel.set(true);
 
       service.openSecretsModal();
 
       expect(service.showSecretsModal()).toBe(true);
       expect(service.showHistory()).toBe(false);
-      expect(service.consoleOpen()).toBe(false);
       expect(service.showOutlinePanel()).toBe(false);
     });
   });
@@ -185,7 +154,6 @@ describe('PanelVisibilityService', () => {
       service.showHistory.set(true);
       service.showOutlinePanel.set(true);
       service.showCommandPalette.set(true);
-      service.consoleOpen.set(true);
       service.showSecretsModal.set(true);
 
       service.closeSecondarySurfaces();
@@ -193,30 +161,17 @@ describe('PanelVisibilityService', () => {
       expect(service.showHistory()).toBe(false);
       expect(service.showOutlinePanel()).toBe(false);
       expect(service.showCommandPalette()).toBe(false);
-      expect(service.consoleOpen()).toBe(false);
       expect(service.showSecretsModal()).toBe(false);
     });
 
     it('should keep history open when specified', () => {
       service.showHistory.set(true);
       service.showOutlinePanel.set(true);
-      service.consoleOpen.set(true);
 
       service.closeSecondarySurfaces('history');
 
       expect(service.showHistory()).toBe(true);
       expect(service.showOutlinePanel()).toBe(false);
-      expect(service.consoleOpen()).toBe(false);
-    });
-
-    it('should keep console open when specified', () => {
-      service.showHistory.set(true);
-      service.consoleOpen.set(true);
-
-      service.closeSecondarySurfaces('console');
-
-      expect(service.showHistory()).toBe(false);
-      expect(service.consoleOpen()).toBe(true);
     });
 
     it('should keep secrets open when specified', () => {
@@ -227,33 +182,6 @@ describe('PanelVisibilityService', () => {
 
       expect(service.showSecretsModal()).toBe(true);
       expect(service.showHistory()).toBe(false);
-    });
-  });
-
-  describe('noSidebarOpen', () => {
-    it('should be false when history is open', () => {
-      service.showHistory.set(true);
-      expect(service.noSidebarOpen()).toBe(false);
-    });
-
-    it('should be false when outline is open', () => {
-      service.showOutlinePanel.set(true);
-      expect(service.noSidebarOpen()).toBe(false);
-    });
-
-    it('should be false when command palette is open', () => {
-      service.showCommandPalette.set(true);
-      expect(service.noSidebarOpen()).toBe(false);
-    });
-
-    it('should be false when secrets modal is open', () => {
-      service.showSecretsModal.set(true);
-      expect(service.noSidebarOpen()).toBe(false);
-    });
-
-    it('should be true when console is open but no sidebar', () => {
-      service.consoleOpen.set(true);
-      expect(service.noSidebarOpen()).toBe(true);
     });
   });
 
@@ -273,24 +201,6 @@ describe('PanelVisibilityService', () => {
       service.openSecretsModal();
       expect(service.showCommandPalette()).toBe(false);
       expect(service.showSecretsModal()).toBe(true);
-    });
-
-    it('should close console when opening a sidebar', () => {
-      service.toggleConsole();
-      expect(service.consoleOpen()).toBe(true);
-
-      service.toggleHistory();
-      expect(service.consoleOpen()).toBe(false);
-      expect(service.showHistory()).toBe(true);
-    });
-
-    it('should close sidebars when opening console', () => {
-      service.toggleHistory();
-      expect(service.showHistory()).toBe(true);
-
-      service.toggleConsole();
-      expect(service.showHistory()).toBe(false);
-      expect(service.consoleOpen()).toBe(true);
     });
   });
 });

@@ -73,39 +73,24 @@
   flex-direction: column;
 }
 
-.rr-history-edge-trigger {
-  display: none;
+.rr-workspace {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
 }
 
-@media (min-width: 1024px) {
-  .rr-history-edge-trigger {
-    position: fixed;
-    top: 50%;
-    right: 0;
-    transform: translateY(-50%);
-    width: 34px;
-    height: 56px;
-    border: 1px solid var(--rr-border-hover-color);
-    border-right: 0;
-    border-top-left-radius: var(--rr-radius-md);
-    border-bottom-left-radius: var(--rr-radius-md);
-    background: var(--rr-surface-2);
-    color: var(--rr-text-subtle);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    z-index: 19;
-    transition: color 80ms ease, background 80ms ease;
-  }
-
-  .rr-history-edge-trigger:hover {
-    color: var(--rr-text);
-    background: var(--rr-surface-1);
-  }
+.rr-workspace__side {
+  flex-shrink: 0;
+  width: 250px;
+  min-width: 180px;
+  max-width: 40vw;
+  overflow: hidden;
+  resize: horizontal;
 }
 
 .rr-split {
+  flex: 1;
+  min-width: 0;
   display: grid;
   grid-template-columns: 1fr;
   gap: var(--rr-space-4);
@@ -165,8 +150,14 @@
 }
 
 .rr-main-pane {
-  max-height: calc(100vh - 50px - 40px);
-  min-height: calc(100vh - 50px - 40px);
+  height: max(220px, calc(100vh - 62px - max(28px, var(--rr-console-offset, 0px))));
+}
+
+// Without room for two columns, the panes share the height instead.
+@media (max-width: 1023px) {
+  .rr-split > .rr-main-pane {
+    height: max(200px, calc((100vh - 74px - max(28px, var(--rr-console-offset, 0px))) / 2));
+  }
 }
 
 @media (min-width: 1024px) {

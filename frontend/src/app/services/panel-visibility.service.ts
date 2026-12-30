@@ -1,7 +1,8 @@
-import { Injectable, signal, computed, effect, inject } from '@angular/core';
+import { Injectable, signal, effect, inject } from '@angular/core';
 import { DiagnosticLoggerService } from './diagnostic-logger.service';
 
-export type SecondarySurface = 'history' | 'outline' | 'commandPalette' | 'console' | 'secrets';
+export type SecondarySurface = 'history' | 'outline' | 'commandPalette' | 'secrets';
+export type ConsoleTab = 'logs' | 'mock' | 'session';
 
 @Injectable({ providedIn: 'root' })
 export class PanelVisibilityService {
@@ -14,12 +15,13 @@ export class PanelVisibilityService {
   readonly showLoadTestResults = signal(false);
   readonly showDonationModal = signal(false);
   readonly showSecretsModal = signal(false);
+  readonly secretDraftKey = signal('');
   readonly showSnippetModal = signal(false);
   readonly showDeleteConfirmModal = signal(false);
   readonly showVersionManager = signal(false);
   
   readonly consoleOpen = signal<boolean>(this.loadConsoleOpen());
-  readonly consoleActiveTab = signal<'logs' | 'mock'>(this.loadConsoleActiveTab());
+  readonly consoleActiveTab = signal<ConsoleTab>(this.loadConsoleActiveTab());
 
   constructor() {
     effect(() => {
@@ -44,23 +46,14 @@ export class PanelVisibilityService {
     }
   }
 
-  private loadConsoleActiveTab(): 'logs' | 'mock' {
+  private loadConsoleActiveTab(): ConsoleTab {
     try {
       const val = localStorage.getItem('rawrequest:consoleActiveTab');
-      return (val === 'mock') ? 'mock' : 'logs';
+      return val === 'mock' || val === 'session' ? val : 'logs';
     } catch {
       return 'logs';
     }
   }
-
-  /** True when no sidebar or modal overlay is active. */
-  readonly noSidebarOpen = computed(
-    () =>
-      !this.showHistory() &&
-      !this.showOutlinePanel() &&
-      !this.showCommandPalette() &&
-      !this.showSecretsModal(),
-  );
 
   toggleHistory(): void {
     const shouldOpen = !this.showHistory();
@@ -80,22 +73,19 @@ export class PanelVisibilityService {
     this.showCommandPalette.set(shouldOpen);
   }
 
-  toggleConsole(force?: boolean): void {
-    if (typeof force === 'boolean') {
-      if (force) {
-        this.closeSecondarySurfaces('console');
-      }
-      this.consoleOpen.set(force);
-      return;
-    }
-    const shouldOpen = !this.consoleOpen();
-    if (shouldOpen) {
-      this.closeSecondarySurfaces('console');
-    }
-    this.consoleOpen.set(shouldOpen);
+  /** The console is docked below everything else, so it leaves panels open. */
+  toggleConsole(force = !this.consoleOpen()): void {
+    this.consoleOpen.set(force);
   }
 
-  openSecretsModal(): void {
+  openConsole(tab: ConsoleTab): void {
+    this.consoleActiveTab.set(tab);
+    this.consoleOpen.set(true);
+  }
+
+  /** `key` fills in the name of a secret that is missing. */
+  openSecretsModal(key = ''): void {
+    this.secretDraftKey.set(key);
     this.closeSecondarySurfaces('secrets');
     this.showSecretsModal.set(true);
   }
@@ -117,9 +107,6 @@ export class PanelVisibilityService {
     }
     if (keepOpen !== 'commandPalette') {
       this.showCommandPalette.set(false);
-    }
-    if (keepOpen !== 'console') {
-      this.consoleOpen.set(false);
     }
     if (keepOpen !== 'secrets') {
       this.showSecretsModal.set(false);

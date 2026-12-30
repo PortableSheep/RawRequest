@@ -1,0 +1,48 @@
+@if (dialog.current(); as req) {
+  <div class="rr-modal-shell">
+    <div class="rr-modal confirm-dialog modal-animated" appFocusTrap role="alertdialog" aria-modal="true" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+      <div class="rr-modal__header">
+        <h3 id="confirm-dialog-title" class="rr-modal__title">
+          @if (req.danger) {
+            <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--danger" style="vertical-align: middle; margin-right: 6px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          }
+          {{ req.title }}
+        </h3>
+        <button type="button" class="rr-icon-btn rr-modal__close" (click)="dialog.resolve('cancel')" aria-label="Cancel">
+          <app-icon name="close" class="rr-icon rr-icon--md"></app-icon>
+        </button>
+      </div>
+
+      <div class="rr-modal__body">
+        <p id="confirm-dialog-message" class="confirm-dialog__message">{{ req.message }}</p>
+        @if (req.detail) {
+          <div class="confirm-dialog__detail rr-mono">{{ req.detail }}</div>
+        }
+      </div>
+
+      <div class="rr-modal__footer">
+        @if (!req.hideCancel) {
+          <button type="button" class="rr-btn" (click)="dialog.resolve('cancel')">
+            {{ req.cancelLabel || 'Cancel' }}
+          </button>
+        }
+        @if (req.extraLabel) {
+          <button type="button" class="rr-btn" (click)="dialog.resolve('extra')">
+            {{ req.extraLabel }}
+          </button>
+        }
+        <button
+          type="button"
+          class="rr-btn"
+          [class.rr-btn--danger]="req.danger"
+          [class.rr-btn--primary]="!req.danger"
+          (click)="dialog.resolve('confirm')"
+          autofocus
+        >
+          {{ req.confirmLabel || 'Confirm' }}
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="rr-modal-backdrop modal-backdrop-animated" (click)="dialog.resolve('cancel')"></div>
+}

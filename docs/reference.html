@@ -121,6 +121,46 @@
                   <td>Flag to instruct the system NEVER to log the responses or bodies to disk (useful for sensitive API keys or PHI).</td>
                 </tr>
                 <tr>
+                  <td><code>@group</code></td>
+                  <td><code>@group Admin</code></td>
+                  <td>Groups requests in the outline and sidebar.</td>
+                </tr>
+                <tr>
+                  <td><code>@auth</code></td>
+                  <td><code>@auth basic ada {{secret:pw}}</code></td>
+                  <td>Signs the request. Schemes: <code>basic</code>, <code>bearer</code>, <code>digest</code>, <code>apikey</code>, <code>oauth2</code>, <code>aws</code>, <code>none</code>.</td>
+                </tr>
+                <tr>
+                  <td><code>@no-redirect</code></td>
+                  <td><code>@no-redirect</code></td>
+                  <td>Shows the redirect response instead of following it.</td>
+                </tr>
+                <tr>
+                  <td><code>@no-cookies</code></td>
+                  <td><code>@no-cookies</code></td>
+                  <td>Neither sends nor stores cookies.</td>
+                </tr>
+                <tr>
+                  <td><code>@insecure</code></td>
+                  <td><code>@insecure</code></td>
+                  <td>Accepts any TLS certificate. Use it for local testing only.</td>
+                </tr>
+                <tr>
+                  <td><code>@proxy</code></td>
+                  <td><code>@proxy http://localhost:8888</code></td>
+                  <td>Sends the request through a proxy.</td>
+                </tr>
+                <tr>
+                  <td><code>@ca / @cert</code></td>
+                  <td><code>@cert client.pem client.key</code></td>
+                  <td>Extra certificate authority, or a client certificate and its key.</td>
+                </tr>
+                <tr>
+                  <td><code>@proto</code></td>
+                  <td><code>@proto greeter.proto</code></td>
+                  <td>Service definition for a <code>GRPC</code> request. Without it, server reflection is used.</td>
+                </tr>
+                <tr>
                   <td><code>@mock</code></td>
                   <td><code>@mock</code></td>
                   <td>Flags a request as a local API mock endpoint definition rather than an outgoing client request. Stops play buttons from appearing.</td>
@@ -138,17 +178,17 @@
           <!-- Section 2: Variables & Secrets -->
           <section id="variables" class="docs-section">
             <h2>Variables &amp; Secrets Resolvers</h2>
-            <p>RawRequest resolves dynamic variable placeholders at compile time before outgoing client network requests or mock routes are processed.</p>
+            <p>RawRequest resolves variable placeholders just before outgoing client network requests or mock routes are processed.</p>
 
             <h3>1. Interpolation Precedence</h3>
             <p>Placeholder interpolation utilizes the double-brace syntax <code>{{variableName}}</code>. Variables resolve according to the following strict order of priority:</p>
             <ol>
-              <li><strong>Local Route Variables:</strong> Path parameters extracted from active mock endpoints (e.g. <code>{{id}}</code> parsed from <code>/users/:id</code>).</li>
-              <li><strong>Environment Profiles:</strong> Variables defined with <code>@env.[activeProfile].varName = value</code>.</li>
-              <li><strong>Global File-Level Variables:</strong> Variables defined globally at the top of the file as <code>@varName = value</code>.</li>
-              <li><strong>System Environment Variables:</strong> Prefixed with <code>env.</code> (e.g. <code>{{env.USER}}</code>) referencing local OS environment strings.</li>
-              <li><strong>Secure Vault Secrets:</strong> Securely stored credentials resolved from OS Keychain/Keyring services.</li>
+              <li><strong>Runtime values:</strong> <code>-V key=value</code>, data file rows, and <code>setVar()</code> in scripts. Mock routes add their path parameters here.</li>
+              <li><strong>Active environment:</strong> <code>@env.[active].varName = value</code>.</li>
+              <li><strong>File globals:</strong> <code>@varName = value</code>.</li>
             </ol>
+
+            <p><code>{{env.USER}}</code> reads an operating system variable, and <code>{{env.prod.baseUrl}}</code> a value from a specific environment. A request is not sent while its URL, headers or directives contain a placeholder without a value. Generated values include <code>{{$uuid}}</code>, <code>{{$timestamp}}</code>, <code>{{$isoTimestamp}}</code>, <code>{{$randomInt 1 100}}</code> and <code>{{$randomEmail}}</code>.</p>
 
             <h3>2. Encrypted Secrets Vault</h3>
             <p>To store sensitive credentials without committing them to git, use the system keyring resolver:</p>
@@ -302,6 +342,8 @@ if (!user) {
             <h2>Model Context Protocol stdio Specification</h2>
             <p>RawRequest implements a direct zero-port Model Context Protocol (MCP) server over standard input/output (stdio), allowing AI assistants to query your workspace.</p>
 
+            <p>Only <code>.http</code> files inside <code>--workspace</code> can be read or changed. Add <code>--allow-host</code> to limit where requests may go.</p>
+
             <h3>Exposed stdio AI Tools</h3>
             <ul>
               <li><strong><code>list_files</code>:</strong> Discovers all <code>.http</code> documents recursively inside the registered AI workspace.</li>
@@ -330,7 +372,16 @@ rawrequest run api.http -n getProfile -e prod -V "apiKey=custom_token"
 rawrequest run api.http -n getProfile -o body | jq .
 
 # Trigger load test benchmark on named request
-rawrequest load api.http -n stressTest --users 100 --duration 1m --fail-rate 0.02</code></pre>
+rawrequest load api.http -n stressTest --users 100 --duration 1m --fail-rate 0.02
+
+# Run a folder in CI, with reports
+rawrequest run ./api -e staging --report-junit results.xml --report-html results.html
+
+# Run once per row of a data file, stopping at the first failure
+rawrequest run signup.http --data users.csv --bail
+
+# Convert a Postman, Insomnia, Bruno or OpenAPI export
+rawrequest import MyApi.postman_collection.json --dir ./api</code></pre>
           </section>
         </article>
       </div>

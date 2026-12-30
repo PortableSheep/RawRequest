@@ -1,3 +1,4 @@
+import { parseHttpFile } from '../../services/parser/parse-http-file';
 import {
   computeRequestBlockIndex,
   findRequestIndexByPos,
@@ -27,7 +28,20 @@ function docFrom(text: string): DocLike {
   };
 }
 
+const block = (from: number, to: number, index: number, method: string): RequestBlock =>
+  ({ from, to, line: from, index, method, isMock: false, hasDepends: false, hasLoad: false });
+
 describe('editor-request-indexer.logic', () => {
+  it.each([
+    ['bare separators', 'GET https://a.com\n###\nPOST https://b.com\n\n###\nPUT https://c.com'],
+    ['no separators', 'GET https://a.com\n\nPOST https://b.com\n\n@name c\nPUT https://c.com'],
+    ['method words in a script', 'GET https://a.com\n\n> {\n### x\nGET https://nope.com\n}\n### b\nPOST https://b.com'],
+    ['a one-line first request', '### a\nWS wss://a.com\n### b\nGRPC grpc://b.com/S/M\n### c\nGRAPHQL https://c.com\n\n{ a }'],
+  ])('numbers requests exactly as the parser does: %s', (_, text) => {
+    const at = computeRequestBlockIndex(docFrom(text)).map((b) => text.slice(b.line).split('\n')[0]);
+    expect(at).toEqual(parseHttpFile(text).requests.map((r) => `${r.method} ${r.url}`));
+  });
+
   describe('computeRequestBlockIndex', () => {
     it('returns empty for empty document', () => {
       expect(computeRequestBlockIndex(docFrom(''))).toEqual([]);
@@ -36,7 +50,7 @@ describe('editor-request-indexer.logic', () => {
     it('finds a single request', () => {
       const doc = docFrom('GET https://example.com\nAccept: application/json');
       const blocks = computeRequestBlockIndex(doc);
-      expect(blocks).toEqual([{ from: 0, to: doc.length, index: 0, method: 'GET' }]);
+      expect(blocks).toEqual([{ from: 0, to: doc.length, line: 0, index: 0, method: 'GET', isMock: false, hasDepends: false, hasLoad: false }]);
     });
 
     it('finds two requests separated by ###', () => {
@@ -78,9 +92,9 @@ describe('editor-request-indexer.logic', () => {
 
   describe('findRequestIndexByPos', () => {
     const blocks: RequestBlock[] = [
-      { from: 0, to: 30, index: 0, method: 'GET' },
-      { from: 50, to: 90, index: 1, method: 'POST' },
-      { from: 110, to: 150, index: 2, method: 'DELETE' }
+      block(0, 30, 0, 'GET'),
+      block(50, 90, 1, 'POST'),
+      block(110, 150, 2, 'DELETE')
     ];
 
     it('returns null for empty blocks', () => {

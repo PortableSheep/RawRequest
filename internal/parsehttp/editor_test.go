@@ -263,3 +263,32 @@ func TestFormatRequestSeparatorHasLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateTouchesOnlyWhatChanged(t *testing.T) {
+	const original = "@v = 1\n\n### login\n// why\n@name login\n@auth bearer {{t}}\n@no-history\nPOST https://x.test/a\n    ?b=1\nX-B: 1\n# note\nX-A: 2\n\n{\"a\": 1}\n\n< {\n  setVar('a', 1);\n}\n\n### next\nGET https://x.test/n\n"
+	for _, tc := range []struct {
+		req      RequestData
+		old, new string
+	}{
+		{RequestData{Body: `{"a": 2}`}, `{"a": 1}`, `{"a": 2}`},
+		{RequestData{PreScript: "  setVar('a', 2);"}, "('a', 1)", "('a', 2)"},
+		{RequestData{Method: "PUT", URL: "https://x.test/z"}, "POST https://x.test/a\n    ?b=1", "PUT https://x.test/z"},
+		{RequestData{Depends: "boot"}, "@no-history\n", "@no-history\n@depends boot\n"},
+		{RequestData{Name: "signin"}, "### login\n// why\n@name login", "### signin\n// why\n@name signin"},
+	} {
+		path := t.TempDir() + "/f.http"
+		if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpdateRequestInFile(path, "login", tc.req); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(path)
+		if want := strings.Replace(original, tc.old, tc.new, 1); string(got) != want {
+			t.Errorf("%+v:\n%s\nwant:\n%s", tc.req, got, want)
+		}
+	}
+	if err := WriteRequestToFile(t.TempDir()+"/n.http", RequestData{Name: "x", Method: "GET", URL: "/", Body: "a\n### b"}); err == nil {
+		t.Error("a body that splits the file should be refused")
+	}
+}

@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   fileBaseName,
   fileScopedEnv,
-  isFileScopedEnv,
   parseFileScopedEnv,
-  secretLookupChain,
 } from './secret-scope.logic';
 
 describe('secret-scope.logic', () => {
@@ -19,18 +17,6 @@ describe('secret-scope.logic', () => {
     expect(parseFileScopedEnv('@file:default:C:\\x\\y.http')).toEqual({ env: 'default', filePath: 'C:\\x\\y.http' });
     expect(parseFileScopedEnv('dev')).toBeNull();
     expect(parseFileScopedEnv('@file:dev:')).toBeNull();
-    expect(isFileScopedEnv('@file:dev:/a')).toBe(true);
-  });
-
-  it('produces deduplicated lookup chain', () => {
-    expect(secretLookupChain('/a.http', 'dev')).toEqual([
-      '@file:dev:/a.http',
-      '@file:default:/a.http',
-      'dev',
-      'default',
-    ]);
-    expect(secretLookupChain('/a.http', 'default')).toEqual(['@file:default:/a.http', 'default']);
-    expect(secretLookupChain(undefined, 'dev')).toEqual(['dev', 'default']);
   });
 
   it('extracts base names', () => {

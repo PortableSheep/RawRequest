@@ -12,8 +12,8 @@
   background:
     linear-gradient(to right, var(--rr-page-bg) 0%, transparent 24px) 0 0,
     linear-gradient(to left, var(--rr-page-bg) 0%, transparent 24px) 100% 0,
-    linear-gradient(to right, rgba(0, 0, 0, 0.25), transparent 12px) 0 0,
-    linear-gradient(to left, rgba(0, 0, 0, 0.25), transparent 12px) 100% 0;
+    linear-gradient(to right, var(--rr-tab-scroll-shadow), transparent 12px) 0 0,
+    linear-gradient(to left, var(--rr-tab-scroll-shadow), transparent 12px) 100% 0;
   background-repeat: no-repeat;
   background-size: 24px 100%, 24px 100%, 12px 100%, 12px 100%;
   background-attachment: local, local, scroll, scroll;
@@ -55,9 +55,9 @@
 }
 
 .rr-tab--active {
-  background: rgba(99, 102, 241, 0.08);
-  border-color: rgba(99, 102, 241, 0.4);
-  color: #a5b4fc;
+  background: color-mix(in srgb, var(--rr-primary) 10%, var(--rr-surface-1));
+  border-color: color-mix(in srgb, var(--rr-primary) 45%, transparent);
+  color: var(--rr-accent-light);
   z-index: 1;
 }
 
@@ -104,6 +104,31 @@
   font-weight: 600;
   letter-spacing: -0.01em;
   font-size: var(--rr-text-sm, 12px);
+}
+
+/* Unsaved-changes dot: shown in place of the close button, which reappears on hover */
+.rr-tab__dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rr-warning-light, #f59e0b);
+  flex-shrink: 0;
+}
+
+.rr-tab--dirty .rr-tab__dirty-dot {
+  display: inline-block;
+}
+
+.rr-tab--dirty .rr-tab__link .rr-icon-btn {
+  display: none;
+}
+
+.rr-tab--dirty:hover .rr-tab__link .rr-icon-btn {
+  display: inline-flex;
+}
+
+.rr-tab--dirty:hover .rr-tab__dirty-dot {
+  display: none;
 }
 
 /* Tab close squeeze animation */

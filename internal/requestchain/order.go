@@ -1,6 +1,9 @@
 package requestchain
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // ChainRef is the minimal name/dependency information needed to resolve a
 // dependency-first execution order across a flat list of requests. It
@@ -22,22 +25,34 @@ func (e *ErrCircularDependency) Error() string {
 	return fmt.Sprintf("circular dependency detected in request chain at %q", e.Name)
 }
 
-// ResolveOrder expands each of the given seed indices (into refs) into a
-// dependency-first execution order: for every request, its single @depends
-// target (matched by exact name, if set and found) is scheduled before it,
-// recursively. This mirrors the Desktop frontend's buildRequestChain
-// (frontend/src/app/components/request-manager/request-chain.ts), so
-// CLI/MCP share the same @depends semantics as the Desktop app: one
-// dependency per request, matched by exact (case-sensitive) name,
-// depth-first, single parent — not a comma-separated dependency list.
-// Normalizing that surface (e.g. supporting multiple @depends targets) is
-// intentionally deferred; this preserves the one supported form.
-//
-// Multiple seeds share one "already scheduled" set, so a dependency needed
-// by more than one seed is only executed once, at the position it is first
-// required. This lets ResolveOrder double as the ordering primitive for
-// CLI's batch selection (e.g. `rawrequest run file.http reqA reqB`) as well
-// as a single chain lookup (MCP's run_request).
+// Dependency is one @depends target. Index is -1 when no request matches.
+type Dependency struct {
+	Name  string
+	Index int
+}
+
+// DependenciesOf resolves the @depends targets of refs[idx]. A value matching a
+// request name exactly is one target; otherwise it is a comma-separated list.
+func DependenciesOf(refs []ChainRef, idx int) []Dependency {
+	raw := strings.TrimSpace(refs[idx].Depends)
+	if raw == "" {
+		return nil
+	}
+	if i := indexByName(refs, raw); i != -1 {
+		return []Dependency{{raw, i}}
+	}
+	var deps []Dependency
+	for _, name := range strings.Split(raw, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			deps = append(deps, Dependency{name, indexByName(refs, name)})
+		}
+	}
+	return deps
+}
+
+// ResolveOrder expands seeds into a dependency-first order. Each request
+// appears once, at the position it is first required. Unknown targets are
+// left to the caller (see DependenciesOf).
 func ResolveOrder(refs []ChainRef, seeds []int) ([]int, error) {
 	order := make([]int, 0, len(refs))
 	scheduled := make(map[int]bool, len(refs))
@@ -54,11 +69,12 @@ func ResolveOrder(refs []ChainRef, seeds []int) ([]int, error) {
 		visiting[idx] = true
 		defer delete(visiting, idx)
 
-		if dep := refs[idx].Depends; dep != "" {
-			if depIdx := indexByName(refs, dep); depIdx != -1 {
-				if err := visit(depIdx); err != nil {
-					return err
-				}
+		for _, dep := range DependenciesOf(refs, idx) {
+			if dep.Index == -1 {
+				continue
+			}
+			if err := visit(dep.Index); err != nil {
+				return err
 			}
 		}
 		scheduled[idx] = true
@@ -86,7 +102,7 @@ func indexByName(refs []ChainRef, name string) int {
 // ResponseStoreKey returns the positional response-store key for the
 // request at the given zero-based execution position, matching the
 // "request1", "request2", ... convention used by Execute's responseStore
-// and templating.Resolve / templating.ResolveResponseReferences's
+// and templating.LookupResponse's
 // {{requestN...}} placeholders.
 func ResponseStoreKey(position int) string {
 	return fmt.Sprintf("request%d", position+1)

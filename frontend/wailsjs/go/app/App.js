@@ -10,12 +10,20 @@ export function CheckForUpdates() {
   return window['go']['app']['App']['CheckForUpdates']();
 }
 
+export function ClearFileHistory(arg1, arg2) {
+  return window['go']['app']['App']['ClearFileHistory'](arg1, arg2);
+}
+
 export function ClearPreparedUpdate() {
   return window['go']['app']['App']['ClearPreparedUpdate']();
 }
 
 export function ClearScriptLogs() {
   return window['go']['app']['App']['ClearScriptLogs']();
+}
+
+export function CreateHttpFile(arg1, arg2) {
+  return window['go']['app']['App']['CreateHttpFile'](arg1, arg2);
 }
 
 export function DeleteSecret(arg1, arg2) {
@@ -90,8 +98,8 @@ export function ImportCollection(arg1) {
   return window['go']['app']['App']['ImportCollection'](arg1);
 }
 
-export function ImportFromPath(arg1) {
-  return window['go']['app']['App']['ImportFromPath'](arg1);
+export function ImportPaths(arg1) {
+  return window['go']['app']['App']['ImportPaths'](arg1);
 }
 
 export function IsFirstRun() {
@@ -104,6 +112,10 @@ export function ListReleases() {
 
 export function ListSecrets() {
   return window['go']['app']['App']['ListSecrets']();
+}
+
+export function ListWorkspace(arg1) {
+  return window['go']['app']['App']['ListWorkspace'](arg1);
 }
 
 export function LoadFileHistory(arg1) {
@@ -138,12 +150,16 @@ export function OpenFileDialog() {
   return window['go']['app']['App']['OpenFileDialog']();
 }
 
+export function OpenFolderDialog() {
+  return window['go']['app']['App']['OpenFolderDialog']();
+}
+
 export function OpenImportDirectoryDialog() {
   return window['go']['app']['App']['OpenImportDirectoryDialog']();
 }
 
-export function OpenImportFileDialog() {
-  return window['go']['app']['App']['OpenImportFileDialog']();
+export function OpenImportFilesDialog() {
+  return window['go']['app']['App']['OpenImportFilesDialog']();
 }
 
 export function OpenReleaseURL(arg1) {
@@ -152,6 +168,10 @@ export function OpenReleaseURL(arg1) {
 
 export function ParseResponseForVariables(arg1) {
   return window['go']['app']['App']['ParseResponseForVariables'](arg1);
+}
+
+export function QuitApp() {
+  return window['go']['app']['App']['QuitApp']();
 }
 
 export function ReadFileContents(arg1) {
@@ -224,6 +244,10 @@ export function SetEnvironment(arg1) {
 
 export function SetMasterPassword(arg1) {
   return window['go']['app']['App']['SetMasterPassword'](arg1);
+}
+
+export function SetUnsavedChanges(arg1) {
+  return window['go']['app']['App']['SetUnsavedChanges'](arg1);
 }
 
 export function SetVariable(arg1, arg2) {

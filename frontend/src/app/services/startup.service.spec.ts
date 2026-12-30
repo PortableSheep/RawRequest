@@ -26,7 +26,6 @@ describe('StartupService', () => {
     mockSecretService = {
       onMasterPasswordWarning: vi.fn(),
       refreshSecrets: vi.fn(),
-      onMissingSecret: vi.fn().mockReturnValue(new Subject()),
     };
     mockToast = {
       info: vi.fn(),
@@ -41,7 +40,7 @@ describe('StartupService', () => {
       queuedExecutionRequested: new Subject(),
     };
     appBridgeMock = {
-      ensureServiceRunning: vi.fn(),
+      ensureServiceRunning: vi.fn().mockResolvedValue({ baseUrl: 'http://127.0.0.1:1', token: 't' }),
       getExamplesForFirstRun: vi.fn(),
       markFirstRunComplete: vi.fn(),
     };
@@ -68,7 +67,7 @@ describe('StartupService', () => {
 
   describe('bootstrap', () => {
     it('should initialize when backend is ready', async () => {
-      appBridgeMock.ensureServiceRunning.mockResolvedValue(undefined);
+      appBridgeMock.ensureServiceRunning.mockResolvedValue({ baseUrl: 'http://127.0.0.1:1', token: 't' });
       appBridgeMock.getExamplesForFirstRun.mockResolvedValue({ isFirstRun: false });
 
       await service.bootstrap(destroy$, vi.fn());
@@ -88,7 +87,7 @@ describe('StartupService', () => {
     });
 
     it('should only bootstrap once', async () => {
-      appBridgeMock.ensureServiceRunning.mockResolvedValue(undefined);
+      appBridgeMock.ensureServiceRunning.mockResolvedValue({ baseUrl: 'http://127.0.0.1:1', token: 't' });
       appBridgeMock.getExamplesForFirstRun.mockResolvedValue({ isFirstRun: false });
 
       await service.bootstrap(destroy$, vi.fn());
@@ -98,7 +97,7 @@ describe('StartupService', () => {
     });
 
     it('should subscribe to download progress', async () => {
-      appBridgeMock.ensureServiceRunning.mockResolvedValue(undefined);
+      appBridgeMock.ensureServiceRunning.mockResolvedValue({ baseUrl: 'http://127.0.0.1:1', token: 't' });
       appBridgeMock.getExamplesForFirstRun.mockResolvedValue({ isFirstRun: false });
 
       await service.bootstrap(destroy$, vi.fn());
@@ -107,7 +106,7 @@ describe('StartupService', () => {
     });
 
     it('should wire queued execution callback', async () => {
-      appBridgeMock.ensureServiceRunning.mockResolvedValue(undefined);
+      appBridgeMock.ensureServiceRunning.mockResolvedValue({ baseUrl: 'http://127.0.0.1:1', token: 't' });
       appBridgeMock.getExamplesForFirstRun.mockResolvedValue({ isFirstRun: false });
       const onExecute = vi.fn();
 
@@ -124,7 +123,7 @@ describe('StartupService', () => {
 
   describe('first run', () => {
     it('should add examples file on first run', async () => {
-      appBridgeMock.ensureServiceRunning.mockResolvedValue(undefined);
+      appBridgeMock.ensureServiceRunning.mockResolvedValue({ baseUrl: 'http://127.0.0.1:1', token: 't' });
       appBridgeMock.getExamplesForFirstRun.mockResolvedValue({
         isFirstRun: true,
         content: 'GET /hello',
@@ -145,7 +144,7 @@ describe('StartupService', () => {
     });
 
     it('should not add examples if not first run', async () => {
-      appBridgeMock.ensureServiceRunning.mockResolvedValue(undefined);
+      appBridgeMock.ensureServiceRunning.mockResolvedValue({ baseUrl: 'http://127.0.0.1:1', token: 't' });
       appBridgeMock.getExamplesForFirstRun.mockResolvedValue({ isFirstRun: false });
 
       await service.bootstrap(destroy$, vi.fn());
@@ -160,7 +159,7 @@ describe('StartupService', () => {
       await service.bootstrap(destroy$, vi.fn());
       expect(service.serviceStartupError).not.toBeNull();
 
-      appBridgeMock.ensureServiceRunning.mockResolvedValue(undefined);
+      appBridgeMock.ensureServiceRunning.mockResolvedValue({ baseUrl: 'http://127.0.0.1:1', token: 't' });
       appBridgeMock.getExamplesForFirstRun.mockResolvedValue({ isFirstRun: false });
 
       service.retryServiceStartup(destroy$, vi.fn());
@@ -171,7 +170,7 @@ describe('StartupService', () => {
 
   describe('master password warning', () => {
     it('should show toast when master password warning fires', async () => {
-      appBridgeMock.ensureServiceRunning.mockResolvedValue(undefined);
+      appBridgeMock.ensureServiceRunning.mockResolvedValue({ baseUrl: 'http://127.0.0.1:1', token: 't' });
       appBridgeMock.getExamplesForFirstRun.mockResolvedValue({ isFirstRun: false });
 
       await service.bootstrap(destroy$, vi.fn());

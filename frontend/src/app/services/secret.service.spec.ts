@@ -246,17 +246,6 @@ describe('SecretService', () => {
     });
   });
 
-  describe('replaceSecrets', () => {
-    it('replaces external provider URI placeholders', async () => {
-      backend.getSecretValue.mockResolvedValue('external-token');
-
-      const result = await service.replaceSecrets('Authorization: Bearer {{secret:op://team/api/token}}', 'default');
-
-      expect(result).toBe('Authorization: Bearer external-token');
-      expect(backend.getSecretValue).toHaveBeenCalledWith('default', 'op://team/api/token');
-    });
-  });
-
   describe('setMasterPasswordAndRefresh', () => {
     it('should set master password and refresh vault info', async () => {
       backend.setMasterPassword.mockResolvedValue(undefined);

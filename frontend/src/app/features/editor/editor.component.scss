@@ -15,15 +15,11 @@
   background: var(--rr-surface-1);
 }
 
+// While a request runs, the busy scrim (below) dims and locks the editor;
+// this class only dims the gutter play buttons on top of that.
 .editor-wrapper--busy {
-  .editor__surface,
-  ::ng-deep .cm-editor {
-    pointer-events: none;
-  }
-
-  ::ng-deep .cm-scroller {
-    overflow: hidden;
-    touch-action: none;
+  ::ng-deep .gutter-play-btn {
+    opacity: 0.55;
   }
 }
 
@@ -31,10 +27,6 @@
   position: absolute;
   inset: 0;
   z-index: 5;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding-top: 18px;
   background: color-mix(in srgb, var(--rr-surface-1) 55%, transparent);
   backdrop-filter: saturate(0.6) blur(1px);
   cursor: progress;
@@ -42,58 +34,13 @@
   animation: editor-busy-in 180ms ease-out 120ms both;
 }
 
-.editor__busy-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--rr-accent) 45%, transparent);
-  background: var(--rr-surface-2);
-  color: var(--rr-text);
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
-}
-
-.editor__busy-spinner {
-  width: 12px;
-  height: 12px;
-  border-radius: 999px;
-  border: 2px solid color-mix(in srgb, var(--rr-accent) 30%, transparent);
-  border-top-color: var(--rr-accent);
-  animation: editor-busy-spin 0.8s linear infinite;
-}
-
-.editor__busy-kbd {
-  margin-left: 4px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--rr-border-hover-color);
-  background: var(--rr-surface-1);
-  font-family: var(--rr-font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--rr-text-subtle);
-}
-
-.editor__busy-hint {
-  font-weight: 500;
-  color: var(--rr-text-subtle);
-}
-
 @keyframes editor-busy-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
-@keyframes editor-busy-spin {
-  to { transform: rotate(360deg); }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .editor__busy-scrim { animation: none; }
-  .editor__busy-spinner { animation-duration: 2.4s; }
 }
 
 .editor__surface {
@@ -134,7 +81,7 @@
     padding: 4px 0;
 
     > ul {
-      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-family: 'JetBrains Mono Variable', 'Fira Code', monospace;
       font-size: 12px;
 
       > li {
@@ -240,7 +187,7 @@
   }
   
   .tooltip-name {
-    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono Variable', 'Fira Code', monospace;
     font-size: 13px;
     color: var(--rr-accent-light);
     font-weight: 500;
@@ -248,7 +195,7 @@
   }
   
   .tooltip-value {
-    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-family: 'JetBrains Mono Variable', 'Fira Code', monospace;
     font-size: 11px;
     color: var(--rr-text);
     background: var(--rr-surface-3);
@@ -306,10 +253,6 @@
   padding: 0 4px;
 }
 
-::ng-deep .cm-gutter-play .cm-gutterElement {
-  padding: 0 4px;
-}
-
 ::ng-deep .cm-depends-link {
   color: var(--rr-primary);
   text-decoration: none;
@@ -329,14 +272,14 @@
 }
 
 ::ng-deep .cm-gutter-play {
-  width: 72px !important;
+  min-width: 44px;
   flex-shrink: 0;
 
   .cm-gutterElement {
-    padding: 2px 6px 0 !important;
+    padding: 0 3px !important;
     display: flex !important;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
   }
 }
 
@@ -344,8 +287,8 @@
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   background: rgba(34, 197, 94, 0.08);
   border: 1px solid rgba(34, 197, 94, 0.3);
   border-radius: 50%;
@@ -388,8 +331,8 @@
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
   background: var(--rr-surface-3);

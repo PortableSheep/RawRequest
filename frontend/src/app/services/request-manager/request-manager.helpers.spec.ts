@@ -1,7 +1,6 @@
-import { getActiveEnvNameForFile, getCombinedVariablesForFile } from './env-vars';
-import { buildRequestChain } from './request-chain';
+import { getActiveEnvNameForFile, getCombinedVariablesForFile, previewText } from './env-vars';
 import { buildChainItems } from './chain-items';
-import type { FileTab, Request, ResponseData } from '../../models/http.models';
+import type { FileTab } from '../../models/http.models';
 
 describe('request-manager helpers', () => {
   describe('env-vars', () => {
@@ -58,92 +57,16 @@ describe('request-manager helpers', () => {
     });
   });
 
-  describe('request-chain', () => {
-    it('builds dependency chain by name', () => {
-      const requests: Request[] = [
-        { name: 'A', method: 'GET', url: 'u' } as any,
-        { name: 'B', method: 'GET', url: 'u', depends: 'A' } as any,
-        { name: 'C', method: 'GET', url: 'u', depends: 'B' } as any
-      ];
-
-      const chain = buildRequestChain(requests, 2);
-      expect(chain.map(r => r.name)).toEqual(['A', 'B', 'C']);
-    });
-
-    it('throws on circular dependency', () => {
-      const requests: Request[] = [
-        { name: 'A', method: 'GET', url: 'u', depends: 'B' } as any,
-        { name: 'B', method: 'GET', url: 'u', depends: 'A' } as any
-      ];
-
-      expect(() => buildRequestChain(requests, 0)).toThrow('Circular dependency');
-    });
+  it('previews known variables and leaves the rest', () => {
+    expect(previewText('{{ host }}/{{id}}?k={{secret:k}}', { host: '{{base}}', base: 'http://b' })).toBe('http://b/{{id}}?k={{secret:k}}');
+    expect(previewText('{{a}}', { a: '{{a}}' })).toBe('{{a}}');
   });
 
-  describe('chain-items', () => {
-    it('creates chain items with primary marker', () => {
-      const chain: Request[] = [
-        { name: 'A', method: 'GET', url: 'u1', headers: {} } as any,
-        { name: 'B', method: 'POST', url: 'u2', headers: {} } as any
-      ];
-
-      const responses: ResponseData[] = [
-        { status: 200, statusText: 'OK', headers: {}, body: 'x', responseTime: 10, assertions: [{ passed: true, message: 'ok', stage: 'post' }] },
-        { status: 500, statusText: 'ERR', headers: {}, body: 'y', responseTime: 20 }
-      ];
-
-      const items = buildChainItems(chain, [null, null], responses, 1);
-      expect(items).toHaveLength(2);
-      expect(items[0].isPrimary).toBe(false);
-      expect(items[1].isPrimary).toBe(true);
-      expect(items[0].label).toBe('A');
-      expect(items[1].label).toBe('B');
-      expect(items[0].response?.status).toBe(200);
-      expect(items[0].response?.assertions).toEqual([{ passed: true, message: 'ok', stage: 'post' }]);
-    });
-
-    it('preserves isBinary and contentType in chain items', () => {
-      const chain: Request[] = [
-        { name: 'download', method: 'GET', url: '/file.jar', headers: {} } as any
-      ];
-
-      const responses: ResponseData[] = [
-        {
-          status: 200,
-          statusText: 'OK',
-          headers: {},
-          body: 'base64data==',
-          responseTime: 50,
-          isBinary: true,
-          contentType: 'application/java-archive'
-        }
-      ];
-
-      const items = buildChainItems(chain, [null], responses, 0);
-      expect(items).toHaveLength(1);
-      expect(items[0].response?.isBinary).toBe(true);
-      expect(items[0].response?.contentType).toBe('application/java-archive');
-    });
-
-    it('omits isBinary when response is not binary', () => {
-      const chain: Request[] = [
-        { name: 'api', method: 'GET', url: '/data', headers: {} } as any
-      ];
-
-      const responses: ResponseData[] = [
-        {
-          status: 200,
-          statusText: 'OK',
-          headers: {},
-          body: '{"ok":true}',
-          responseTime: 10
-        }
-      ];
-
-      const items = buildChainItems(chain, [null], responses, 0);
-      expect(items).toHaveLength(1);
-      expect(items[0].response?.isBinary).toBeUndefined();
-      expect(items[0].response?.contentType).toBeUndefined();
-    });
+  it('builds chain items without nesting the chain inside itself', () => {
+    const request = { method: 'GET', url: '{{h}}/u', headers: {} };
+    const response = { status: 200, statusText: 'OK', headers: {}, body: 'x', responseTime: 1, isBinary: true, chainItems: [], requestPreview: { method: 'GET', url: 'http://h/u', headers: {} } };
+    const [item] = buildChainItems([{ request, index: 3, response }], 3);
+    expect(item).toMatchObject({ label: 'GET http://h/u', isPrimary: true, response: { isBinary: true } });
+    expect(item.response).not.toHaveProperty('chainItems');
   });
 });

@@ -1,0 +1,62 @@
+### plain text keeps everything
+POST /notes
+Content-Type: text/plain
+
+# Heading
+// slashes
+@everyone hello
+DELETE http://example.com/x
+
+last line
+
+### json ignores comments
+POST /json
+
+// leading comment
+{
+  # inner comment
+  "a": 1
+}
+
+// trailing comment
+
+### form ignores comments
+POST /form
+Content-Type: application/x-www-form-urlencoded
+
+a=1&b=2
+
+# note
+
+### only comments is no body
+POST /logout
+
+# nothing here
+
+### template body
+POST /tpl
+
+{{payload}}
+# kept
+
+### multipart
+POST /upload
+Content-Type: multipart/form-data; boundary=b
+
+--b
+Content-Disposition: form-data; name="f"; filename="a.txt"
+
+< ./a.txt
+--b--
+###############
+# banner text
+###############
+### graphql
+GRAPHQL /graphql
+
+query Q {
+  # comment
+  me @include(if: true) { id }
+}
+
+{"x": 1}

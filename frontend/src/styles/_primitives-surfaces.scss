@@ -71,11 +71,11 @@
 }
 
 .rr-card__value--success {
-  color: #4ade80;
+  color: var(--rr-success-light);
 }
 
 .rr-card__value--warning {
-  color: #facc15;
+  color: var(--rr-warning-light);
 }
 
 .rr-divider {

@@ -2,7 +2,7 @@ import {
   clampSplitWidthToContainerPx,
   computeDragSplitWidthPx,
   computeSplitGridTemplateColumns,
-  DEFAULT_LEFT_PX,
+  defaultLeftPx,
   MIN_LEFT_PX,
   MIN_RIGHT_PX,
   SPLITTER_COL_WIDTH_PX
@@ -10,7 +10,10 @@ import {
 
 describe('split-layout', () => {
   it('computes grid template columns string', () => {
-    expect(computeSplitGridTemplateColumns(520)).toBe('minmax(0, 520px) 10px minmax(0, 1fr)');
+    expect(computeSplitGridTemplateColumns(520)).toBe('minmax(340px, 520px) 10px minmax(420px, 1fr)');
+    expect(computeSplitGridTemplateColumns(null)).toBe('minmax(340px, 1fr) 10px minmax(420px, 1fr)');
+    expect(defaultLeftPx(1410)).toBe(700);
+    expect(defaultLeftPx(800)).toBe(370);
   });
 
   it('clamps left width to min/max based on container', () => {
@@ -25,8 +28,8 @@ describe('split-layout', () => {
   it('computes drag width with clamping and rounding', () => {
     const containerWidth = 2000;
 
-    expect(computeDragSplitWidthPx(containerWidth, DEFAULT_LEFT_PX, 0)).toBe(DEFAULT_LEFT_PX);
-    expect(computeDragSplitWidthPx(containerWidth, DEFAULT_LEFT_PX, -10_000)).toBe(MIN_LEFT_PX);
+    expect(computeDragSplitWidthPx(containerWidth, 520, 0)).toBe(520);
+    expect(computeDragSplitWidthPx(containerWidth, 520, -10_000)).toBe(MIN_LEFT_PX);
 
     const dx = 33.4;
     const w = computeDragSplitWidthPx(containerWidth, 500.2, dx);

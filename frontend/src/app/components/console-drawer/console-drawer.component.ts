@@ -6,6 +6,7 @@ import { PanelVisibilityService } from '../../services/panel-visibility.service'
 import { ScriptConsoleService } from '../../services/script-console.service';
 import { WorkspaceStateService } from '../../services/workspace-state.service';
 import { MockServerService } from '../../services/mock-server.service';
+import { SessionViewComponent } from '../session-view/session-view.component';
 import { gsap } from 'gsap';
 
 type FooterTone = 'idle' | 'pending' | 'success' | 'warning' | 'error';
@@ -20,7 +21,7 @@ interface MockServerLogEntry {
 @Component({
   selector: 'app-console-drawer',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SessionViewComponent],
   templateUrl: './console-drawer.component.html',
   styleUrls: ['./console-drawer.component.scss']
 })
@@ -71,7 +72,7 @@ export class ConsoleDrawerComponent implements OnInit, OnDestroy {
   private lastScrollVisible = false;
 
   // Resize state
-  panelHeight = signal<number>(380); // Default 380px
+  panelHeight = signal<number>(260);
   isResizing = signal<boolean>(false);
   private startY = 0;
   private startHeight = 0;

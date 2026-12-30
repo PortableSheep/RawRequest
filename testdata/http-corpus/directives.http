@@ -1,0 +1,43 @@
+@auth = just-a-variable
+
+### all options
+@name all
+@depends one, two
+@no-history
+@no-redirect
+@no-cookies
+@insecure
+@proxy http://127.0.0.1:8888
+@ca ./ca.pem
+@cert "./my cert.pem" ./key.pem
+@proto ./svc.proto
+@auth oauth2 client_id={{id}} scope="a b" client_secret={{secret:my key}}
+GET /all
+
+### basic
+@auth basic "ada lovelace" 'p"w'
+GET /basic
+
+### load
+@load users=5 duration=10s \
+  adaptive=true maxUsers=9
+GET /load
+
+### load block
+@load
+users: 25
+targetRPS: 150
+
+GET /load2
+
+### websocket
+WEBSOCKET wss://x.test/ws
+
+{"hello": 1}
+===
+bye
+
+### grpc
+GRPC localhost:50051/pkg.Svc/Method
+
+{"id": 1}

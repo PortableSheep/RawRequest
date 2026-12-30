@@ -337,7 +337,7 @@ describe('ConsoleDrawerComponent', () => {
     });
 
     it('should have default panel height of 380', () => {
-      expect(component.panelHeight()).toBe(380);
+      expect(component.panelHeight()).toBe(260);
     });
 
     it('should not be resizing initially', () => {
@@ -357,7 +357,7 @@ describe('ConsoleDrawerComponent', () => {
       // Drag up by 100px → height increases by 100
       component.onMouseMove(new MouseEvent('mousemove', { clientY: 400 }));
 
-      expect(component.panelHeight()).toBe(480);
+      expect(component.panelHeight()).toBe(360);
     });
 
     it('should not go below minimum height', () => {
@@ -402,7 +402,7 @@ describe('ConsoleDrawerComponent', () => {
 
     it('should apply panel height to viewport style', () => {
       const viewport: HTMLElement = fixture.nativeElement.querySelector('.console-panel__viewport');
-      expect(viewport?.style.height).toBe('380px');
+      expect(viewport?.style.height).toBe('260px');
 
       component.panelHeight.set(400);
       fixture.detectChanges();

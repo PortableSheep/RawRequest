@@ -1,66 +1,22 @@
-import type {
-  ChainEntryPreview,
-  Request,
-  RequestPreview,
-  ResponseData,
-  ResponsePreview
-} from '../../models/http.models';
+import type { ChainEntryPreview, Request, ResponseData, ResponsePreview } from '../../models/http.models';
 
-export function ensureRequestPreview(request: Request, preview?: RequestPreview | null): RequestPreview {
-  if (preview) {
-    return {
-      name: preview.name || request.name,
-      method: preview.method || request.method,
-      url: preview.url,
-      headers: { ...preview.headers },
-      body: preview.body
-    };
-  }
-
-  return {
-    name: request.name,
-    method: request.method,
-    url: request.url,
-    headers: { ...request.headers },
-    body: typeof request.body === 'string' ? request.body : undefined
-  };
-}
-
-export function toResponsePreview(response?: ResponseData | null): ResponsePreview | null {
-  if (!response) {
-    return null;
-  }
-
-  return {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers || {},
-    body: response.body,
-    responseTime: response.responseTime,
-    timing: response.timing,
-    size: response.size,
-    assertions: response.assertions,
-    isBinary: response.isBinary,
-    contentType: response.contentType
-  };
+export function toResponsePreview(response: ResponseData): ResponsePreview {
+  const { requestPreview: _request, chainItems: _chain, processedUrl: _url, loadTestMetrics: _metrics, ...preview } = response;
+  return preview;
 }
 
 export function buildChainItems(
-  chain: Request[],
-  previews: Array<RequestPreview | undefined | null>,
-  responses: Array<ResponseData | null | undefined>,
+  entries: Array<{ request: Request; index: number; response: ResponseData }>,
   primaryIndex: number
 ): ChainEntryPreview[] {
-  return chain.map((req, idx) => {
-    const preview = ensureRequestPreview(req, responses[idx]?.requestPreview ?? previews[idx]);
-    const responsePreview = toResponsePreview(responses[idx]);
-
+  return entries.map(({ request, index, response }) => {
+    const sent = response.requestPreview ?? { name: request.name, method: request.method, url: request.url, headers: { ...request.headers } };
     return {
-      id: `${req.name || req.method}-${idx}`,
-      label: req.name || `${req.method} ${preview.url}`.trim(),
-      request: preview,
-      response: responsePreview,
-      isPrimary: idx === primaryIndex
+      id: `${request.name || request.method}-${index}`,
+      label: request.name || request.title || `${request.method} ${sent.url}`.trim(),
+      request: { ...sent, name: sent.name || request.name },
+      response: toResponsePreview(response),
+      isPrimary: index === primaryIndex
     };
   });
 }

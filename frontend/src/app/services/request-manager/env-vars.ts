@@ -20,6 +20,21 @@ export function getCombinedVariablesForFile(
   const variables: { [key: string]: string } = { ...file.variables };
   const activeEnvName = getActiveEnvNameForFile(file, currentEnv);
   const envVars = (activeEnvName && file.environments) ? (file.environments[activeEnvName] || {}) : {};
-  Object.assign(variables, envVars);
+  Object.assign(variables, envVars, file.sessionVariables);
   return variables;
+}
+
+/**
+ * Fills in known variables for display. Secrets, generated values and
+ * response references stay as placeholders; only the service resolves those.
+ */
+export function previewText(text: string, variables: { [key: string]: string }): string {
+  let result = text;
+  for (let depth = 0; depth < 5; depth++) {
+    const next = result.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (match, key: string) =>
+      Object.hasOwn(variables, key) ? variables[key] : match);
+    if (next === result) break;
+    result = next;
+  }
+  return result;
 }

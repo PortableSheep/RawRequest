@@ -52,6 +52,20 @@ export namespace app {
 	        this.isCurrent = source["isCurrent"];
 	    }
 	}
+	export class ServiceConnection {
+	    baseUrl: string;
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServiceConnection(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.baseUrl = source["baseUrl"];
+	        this.token = source["token"];
+	    }
+	}
 	export class UpdateInfo {
 	    available: boolean;
 	    currentVersion: string;
@@ -122,6 +136,60 @@ export namespace app {
 	        this.maximized = source["maximized"];
 	    }
 	}
+	export class WorkspaceRequest {
+	    index: number;
+	    name: string;
+	    method: string;
+	    url: string;
+	    group: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.name = source["name"];
+	        this.method = source["method"];
+	        this.url = source["url"];
+	        this.group = source["group"];
+	    }
+	}
+	export class WorkspaceFile {
+	    path: string;
+	    name: string;
+	    requests: WorkspaceRequest[];
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.name = source["name"];
+	        this.requests = this.convertValues(source["requests"], WorkspaceRequest);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 
 }
 
@@ -143,6 +211,7 @@ export namespace importers {
 	}
 	export class ImportResult {
 	    Files: ImportedFile[];
+	    Warnings: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ImportResult(source);
@@ -151,6 +220,7 @@ export namespace importers {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.Files = this.convertValues(source["Files"], ImportedFile);
+	        this.Warnings = source["Warnings"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

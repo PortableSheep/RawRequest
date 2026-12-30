@@ -1,72 +1,59 @@
+export type PaletteKind = 'request' | 'file' | 'environment' | 'command';
+
 export interface PaletteItem {
-  requestIndex: number;
-  method: string;
-  label: string;
-  group: string | null;
-  url: string;
+  id: string;
+  kind: PaletteKind;
+  title: string;
+  /** URL of a request, folder of a file, and so on. */
+  detail?: string;
+  method?: string;
+  /** Keyboard shortcut. */
+  hint?: string;
+  /** Enter, or the play button of a request. */
+  run: () => void;
+  /** Click, when that differs from Enter. */
+  open?: () => void;
 }
 
-export interface FuzzyMatch {
-  item: PaletteItem;
-  score: number;
-  highlights: number[];
-}
+export const KIND_LABELS: Record<PaletteKind, string> = { request: 'Request', file: 'File', environment: 'Environment', command: 'Command' };
 
-export function buildPaletteItems(requests: { method: string; url: string; name?: string; group?: string; isMock?: boolean }[]): PaletteItem[] {
-  return requests
-    .map((r, i) => ({
-      requestIndex: i,
-      method: (r.method || 'GET').toUpperCase(),
-      label: r.name || '',
-      group: r.group || null,
-      url: r.url || '',
-      isMock: !!r.isMock
-    }))
-    .filter(item => !item.isMock)
-    .map(({ isMock, ...rest }) => rest);
-}
+const MAX_RESULTS = 100;
 
-export function fuzzyMatch(text: string, query: string): { score: number; highlights: number[] } | null {
-  if (!query) return { score: 0, highlights: [] };
-  const lowerText = text.toLowerCase();
-  const lowerQuery = query.toLowerCase();
-  let qi = 0;
+/** Score of `query` as a subsequence of `text`, or null if it is not one. */
+export function fuzzyScore(text: string, query: string): number | null {
+  const haystack = text.toLowerCase();
+  const needle = query.toLowerCase();
+  const exact = haystack.indexOf(needle);
+  if (exact >= 0) return needle.length * 4 + (exact === 0 || /[\s/\-_.]/.test(text[exact - 1]) ? 10 : 0);
   let score = 0;
-  const highlights: number[] = [];
-
-  for (let ti = 0; ti < lowerText.length && qi < lowerQuery.length; ti++) {
-    if (lowerText[ti] === lowerQuery[qi]) {
-      highlights.push(ti);
-      // Bonus for consecutive matches
-      if (highlights.length >= 2 && highlights[highlights.length - 2] === ti - 1) {
-        score += 2;
-      }
-      // Bonus for matching at word start
-      if (ti === 0 || /[\s/\-_.]/.test(text[ti - 1])) {
-        score += 3;
-      }
-      score += 1;
-      qi++;
-    }
+  let from = 0;
+  let previous = -2;
+  for (const c of needle) {
+    if (c === ' ') continue;
+    const at = haystack.indexOf(c, from);
+    if (at < 0) return null;
+    score += 1 + (at === previous + 1 ? 2 : 0) + (at === 0 || /[\s/\-_.]/.test(text[at - 1]) ? 3 : 0);
+    previous = at;
+    from = at + 1;
   }
-
-  return qi === lowerQuery.length ? { score, highlights } : null;
+  return score;
 }
 
-export function searchPaletteItems(items: PaletteItem[], query: string): FuzzyMatch[] {
-  if (!query.trim()) {
-    return items.map(item => ({ item, score: 0, highlights: [] }));
+/** Best matches first; a leading ">" only searches commands. */
+export function searchPalette(items: PaletteItem[], query: string): PaletteItem[] {
+  let text = query.trim();
+  let pool = items;
+  if (text.startsWith('>')) {
+    text = text.slice(1).trim();
+    pool = items.filter((i) => i.kind === 'command');
   }
-
-  const results: FuzzyMatch[] = [];
-  for (const item of items) {
-    const searchText = [item.method, item.label, item.group || '', item.url].join(' ');
-    const match = fuzzyMatch(searchText, query);
-    if (match) {
-      results.push({ item, score: match.score, highlights: match.highlights });
-    }
+  if (!text) return pool.slice(0, MAX_RESULTS);
+  const scored: Array<{ item: PaletteItem; score: number }> = [];
+  for (const item of pool) {
+    const title = fuzzyScore(item.title, text);
+    const all = fuzzyScore(`${item.method ?? ''} ${item.title} ${item.detail ?? ''}`, text);
+    const score = Math.max(title === null ? -1 : title * 2, all ?? -1);
+    if (score >= 0) scored.push({ item, score });
   }
-
-  results.sort((a, b) => b.score - a.score);
-  return results;
+  return scored.sort((a, b) => b.score - a.score).slice(0, MAX_RESULTS).map((s) => s.item);
 }

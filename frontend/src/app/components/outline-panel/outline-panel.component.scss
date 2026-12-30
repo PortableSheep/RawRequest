@@ -1,14 +1,13 @@
 .outline-drawer {
   position: fixed;
   top: 38px;
-  bottom: 0;
+  bottom: var(--rr-console-offset, 0px);
   left: 0;
   z-index: 30;
   width: 320px;
   max-width: 85vw;
   border-right: 1px solid var(--rr-border-color);
   background: var(--rr-page-bg);
-  box-shadow: 14px 0 40px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   transform: translateX(-100%);
@@ -16,6 +15,7 @@
 
   &--open {
     transform: translateX(0);
+    box-shadow: 14px 0 40px rgba(0, 0, 0, 0.25);
   }
 }
 
@@ -98,13 +98,9 @@
 .outline-entry {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   width: 100%;
-  padding: 6px 16px;
-  border: none;
-  background: none;
-  cursor: pointer;
-  text-align: left;
+  padding: 4px 8px 4px 16px;
   color: var(--rr-text);
   font-size: 12px;
   transition: background 80ms ease;
@@ -115,6 +111,10 @@
 
   &:hover {
     background: var(--rr-surface-2);
+
+    .outline-entry__run {
+      opacity: 1;
+    }
   }
 
   &--active {
@@ -126,6 +126,44 @@
       padding-left: 26px;
     }
   }
+}
+
+.outline-entry__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  font-size: inherit;
+  padding: 2px 0;
+}
+
+.outline-entry__run {
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 80ms ease;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+.outline-entry--active .outline-entry__run {
+  opacity: 1;
+}
+
+.outline-entry__spinner {
+  animation: rr-spin 0.9s linear infinite;
+}
+
+@keyframes rr-spin {
+  to { transform: rotate(360deg); }
 }
 
 .outline-entry__method {

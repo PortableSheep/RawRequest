@@ -1,0 +1,69 @@
+{
+  "displayName": "",
+  "environments": {},
+  "groups": [],
+  "requests": [
+    {
+      "title": "plain text keeps everything",
+      "method": "POST",
+      "url": "/notes",
+      "headers": {
+        "Content-Type": "text/plain"
+      },
+      "body": "# Heading\n// slashes\n@everyone hello\nDELETE http://example.com/x\n\nlast line",
+      "options": {}
+    },
+    {
+      "title": "json ignores comments",
+      "method": "POST",
+      "url": "/json",
+      "headers": {},
+      "body": "{\n  \"a\": 1\n}",
+      "options": {}
+    },
+    {
+      "title": "form ignores comments",
+      "method": "POST",
+      "url": "/form",
+      "headers": {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "body": "a=1&b=2",
+      "options": {}
+    },
+    {
+      "title": "only comments is no body",
+      "method": "POST",
+      "url": "/logout",
+      "headers": {},
+      "options": {}
+    },
+    {
+      "title": "template body",
+      "method": "POST",
+      "url": "/tpl",
+      "headers": {},
+      "body": "{{payload}}\n# kept",
+      "options": {}
+    },
+    {
+      "title": "multipart",
+      "method": "POST",
+      "url": "/upload",
+      "headers": {
+        "Content-Type": "multipart/form-data; boundary=b"
+      },
+      "body": "--b\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\n\n< ./a.txt\n--b--",
+      "options": {}
+    },
+    {
+      "title": "graphql",
+      "method": "GRAPHQL",
+      "url": "/graphql",
+      "headers": {},
+      "body": "query Q {\n  # comment\n  me @include(if: true) { id }\n}\n\n{\"x\": 1}",
+      "options": {}
+    }
+  ],
+  "variables": {}
+}

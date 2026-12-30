@@ -1,4 +1,3 @@
-import { buildCancelledResponse } from './request-manager/request-manager.logic';
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { RequestManagerService } from './request-manager.service';
@@ -6,705 +5,184 @@ import { HttpService } from './http.service';
 import { NotificationService } from './notification.service';
 import { MockServerService } from './mock-server.service';
 import { WorkspaceStateService } from './workspace-state.service';
-import {
-  Request,
-  FileTab,
-  ResponseData,
-  LoadTestResults,
-  LoadTestMetrics,
-} from '../models/http.models';
+import type { FileTab, Request, ResponseData } from '../models/http.models';
+import type { RunStep } from './http/run-result';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+const request = (overrides: Partial<Request> = {}): Request => ({
+  method: 'GET', url: 'https://example.com/api', headers: {}, ...overrides,
+});
 
-function makeRequest(overrides: Partial<Request> = {}): Request {
-  return {
-    method: 'GET',
-    url: 'https://example.com/api',
-    headers: { Accept: 'application/json' },
-    ...overrides
-  };
-}
+const step = (overrides: Partial<RunStep> = {}): RunStep => ({
+  index: 0, method: 'GET', url: 'https://example.com/api', status: 200, statusText: 'OK',
+  headers: {}, body: '{"ok":true}', responseTime: 40, size: 11, ...overrides,
+});
 
-function makeResponseData(overrides: Partial<ResponseData> = {}): ResponseData {
-  return {
-    status: 200,
-    statusText: 'OK',
-    headers: { 'content-type': 'application/json' },
-    body: '{"ok":true}',
-    responseTime: 42,
-    processedUrl: 'https://example.com/api',
-    requestPreview: {
-      method: 'GET',
-      url: 'https://example.com/api',
-      headers: { Accept: 'application/json' }
-    },
-    ...overrides
-  };
-}
-
-function makeFileTab(overrides: Partial<FileTab> = {}): FileTab {
-  return {
-    id: 'file-1',
-    name: 'test.http',
-    content: 'GET https://example.com/api',
-    requests: [makeRequest()],
-    environments: {},
-    variables: {},
-    responseData: {},
-    groups: [],
-    ...overrides
-  };
-}
-
-function makeLoadTestResults(overrides: Partial<LoadTestResults> = {}): LoadTestResults {
-  return {
-    totalRequests: 100,
-    successfulRequests: 95,
-    failedRequests: 5,
-    responseTimes: [10, 20, 30],
-    errors: [],
-    startTime: 1000,
-    endTime: 2000,
-    ...overrides
-  };
-}
-
-function makeLoadTestMetrics(overrides: Partial<LoadTestMetrics> = {}): LoadTestMetrics {
-  return {
-    totalRequests: 100,
-    successfulRequests: 95,
-    failedRequests: 5,
-    requestsPerSecond: 100,
-    averageResponseTime: 20,
-    p50: 18,
-    p95: 35,
-    p99: 45,
-    minResponseTime: 5,
-    maxResponseTime: 50,
-    errorRate: 0.05,
-    duration: 1,
-    ...overrides
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Mock services
-// ---------------------------------------------------------------------------
-
-function createMockHttpService(): vi.Mocked<Pick<
-  HttpService,
-  'sendRequest' | 'executeChain' | 'executeLoadTest' | 'calculateLoadTestMetrics' | 'cancelRequest' | 'addToHistory'
->> {
-  return {
-    sendRequest: vi.fn().mockResolvedValue(makeResponseData()),
-    executeChain: vi.fn().mockResolvedValue({
-      responses: [makeResponseData()],
-      requestPreviews: [{ method: 'GET', url: 'https://example.com/api', headers: {} }]
-    }),
-    executeLoadTest: vi.fn().mockResolvedValue(makeLoadTestResults()),
-    calculateLoadTestMetrics: vi.fn().mockReturnValue(makeLoadTestMetrics()),
-    cancelRequest: vi.fn().mockResolvedValue(undefined),
-    addToHistory: vi.fn().mockResolvedValue([])
-  };
-}
-
-function createMockNotificationService(): vi.Mocked<Pick<
-  NotificationService,
-  'notifyRequestComplete' | 'notifyChainComplete' | 'notifyLoadTestComplete'
->> {
-  return {
-    notifyRequestComplete: vi.fn().mockResolvedValue(undefined),
-    notifyChainComplete: vi.fn().mockResolvedValue(undefined),
-    notifyLoadTestComplete: vi.fn().mockResolvedValue(undefined)
-  };
-}
-
-function createMockWorkspaceStateService(files: FileTab[], currentFileIndex = 0, currentEnv = '') {
-  return {
-    files: signal(files),
-    currentFileIndex: signal(currentFileIndex),
-    currentEnv: signal(currentEnv),
-    onFilesChange: vi.fn(),
-    onHistoryUpdated: vi.fn(),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+const fileTab = (overrides: Partial<FileTab> = {}): FileTab => ({
+  id: 'f1', name: 'a.http', content: '', requests: [request({ name: 'api' })], environments: { dev: { host: 'h' } },
+  variables: { v: '1' }, responseData: {}, groups: [], selectedEnv: 'dev', ...overrides,
+});
 
 describe('RequestManagerService', () => {
   let service: RequestManagerService;
-  let mockHttp: ReturnType<typeof createMockHttpService>;
-  let mockNotification: ReturnType<typeof createMockNotificationService>;
-  let mockMockServer: any;
-  let mockWs: ReturnType<typeof createMockWorkspaceStateService>;
+  let files: ReturnType<typeof signal<FileTab[]>>;
+  let http: any;
+  let notify: any;
+  let mock: ReturnType<typeof signal<{ running: boolean; port: number }>>;
+  let ws: any;
+  let executed: Array<{ requestIndex: number; response: ResponseData }>;
 
-  function configure(files: FileTab[], currentFileIndex = 0, currentEnv = ''): void {
+  function setup(file: FileTab, steps: RunStep[] = [step()], session: Record<string, string> = {}): void {
     TestBed.resetTestingModule();
-    mockHttp = createMockHttpService();
-    mockNotification = createMockNotificationService();
-    mockMockServer = {
-      status: signal({ running: false, port: 8080, dbPath: '' }),
-      logs: signal([])
+    files = signal([file]);
+    mock = signal({ running: false, port: 8080 });
+    http = {
+      run: vi.fn().mockResolvedValue({ steps, session }),
+      executeLoadTest: vi.fn(),
+      calculateLoadTestMetrics: vi.fn().mockReturnValue({ totalRequests: 100, averageResponseTime: 20 }),
+      cancelRequest: vi.fn().mockResolvedValue(undefined),
+      addToHistory: vi.fn().mockResolvedValue([]),
     };
-    mockWs = createMockWorkspaceStateService(files, currentFileIndex, currentEnv);
-
+    notify = { notifyRequestComplete: vi.fn(), notifyChainComplete: vi.fn(), notifyLoadTestComplete: vi.fn() };
+    ws = {
+      files, currentFileIndex: signal(0), currentEnv: signal('dev'),
+      onFilesChange: vi.fn((next: FileTab[]) => files.set(next)),
+      onHistoryUpdated: vi.fn(),
+    };
     TestBed.configureTestingModule({
       providers: [
-        RequestManagerService,
-        { provide: HttpService, useValue: mockHttp },
-        { provide: NotificationService, useValue: mockNotification },
-        { provide: MockServerService, useValue: mockMockServer },
-        { provide: WorkspaceStateService, useValue: mockWs },
+        { provide: HttpService, useValue: http },
+        { provide: NotificationService, useValue: notify },
+        { provide: MockServerService, useValue: { status: mock } },
+        { provide: WorkspaceStateService, useValue: ws },
       ],
     });
-
     service = TestBed.inject(RequestManagerService);
+    executed = [];
+    service.requestExecuted.subscribe((event) => executed.push(event));
   }
 
-  beforeEach(() => {
-    configure([makeFileTab()]);
+  it('sends the file context and stores the response, session values and history', async () => {
+    setup(fileTab({ sessionVariables: { old: 'x' } }), [step()], { old: 'x', token: 't' });
+    await service.executeRequestByIndex(0, 'run-1');
+
+    expect(http.run).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'run-1', fileId: 'f1', environment: 'dev', variables: { v: '1' },
+      environments: { dev: { host: 'h' } }, session: { old: 'x' }, index: 0, live: false,
+    }));
+    const file = files()[0];
+    expect(file.sessionVariables).toEqual({ old: 'x', token: 't' });
+    expect(file.responseData[0]).toMatchObject({ status: 200, body: '{"ok":true}' });
+    expect(file.responseData[0].chainItems).toHaveLength(1);
+    expect(http.addToHistory).toHaveBeenCalledWith('f1', expect.objectContaining({ status: 200 }), undefined, { noHistory: false });
+    expect(ws.onHistoryUpdated).toHaveBeenCalledWith({ fileId: 'f1', history: [] });
+    expect(notify.notifyRequestComplete).toHaveBeenCalledWith('api', 200, 40);
+    expect(executed).toEqual([{ requestIndex: 0, response: file.responseData[0] }]);
   });
 
-  // -----------------------------------------------------------------------
-  // Creation
-  // -----------------------------------------------------------------------
+  it('shows every step of a chain and marks the requested one', async () => {
+    const requests = [request({ name: 'login', noHistory: true }), request({ name: 'me', depends: 'login' })];
+    setup(fileTab({ requests }), [step(), step({ index: 1, status: 404, responseTime: 10 })]);
+    await service.executeRequestByIndex(1);
 
-  it('should create', () => {
-    expect(service).toBeTruthy();
+    const response = files()[0].responseData[1];
+    expect(response.status).toBe(404);
+    expect(response.chainItems?.map((c) => [c.label, c.isPrimary])).toEqual([['login', false], ['me', true]]);
+    expect(notify.notifyChainComplete).toHaveBeenCalledWith(2, 50, false);
+    expect(http.addToHistory.mock.calls[0][3]).toEqual({ noHistory: true });
   });
 
-  // -----------------------------------------------------------------------
-  // Single request execution
-  // -----------------------------------------------------------------------
-
-  describe('executeRequest', () => {
-    it('should call httpService.sendRequest for a simple request', async () => {
-      await service.executeRequest(0);
-
-      expect(mockHttp.sendRequest).toHaveBeenCalledTimes(1);
-      expect(mockHttp.sendRequest).toHaveBeenCalledWith(
-        expect.objectContaining({ method: 'GET', url: 'https://example.com/api' }),
-        expect.any(Object),
-        expect.any(String),
-        expect.any(String)
-      );
-    });
-
-    it('should push updated files to workspace state with response data', async () => {
-      await service.executeRequest(0);
-
-      expect(mockWs.onFilesChange).toHaveBeenCalledTimes(1);
-      const updatedFiles: FileTab[] = mockWs.onFilesChange.mock.calls[0][0];
-      expect(updatedFiles[0].responseData[0]).toBeDefined();
-      expect(updatedFiles[0].responseData[0].status).toBe(200);
-    });
-
-    it('should emit requestExecuted with requestIndex and response', async () => {
-      const spy = vi.fn();
-      service.requestExecuted.subscribe(spy);
-
-      await service.executeRequest(0);
-
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          requestIndex: 0,
-          response: expect.objectContaining({ status: 200 })
-        })
-      );
-    });
-
-    it('should notify on request completion', async () => {
-      await service.executeRequest(0);
-
-      expect(mockNotification.notifyRequestComplete).toHaveBeenCalledWith(
-        undefined, // name from the default request
-        200,
-        42
-      );
-    });
-
-    it('should push history entry after execution', async () => {
-      await service.executeRequest(0);
-
-      expect(mockHttp.addToHistory).toHaveBeenCalledTimes(1);
-      expect(mockHttp.addToHistory).toHaveBeenCalledWith(
-        'file-1',
-        expect.objectContaining({ method: 'GET', status: 200 }),
-        undefined,
-        expect.any(Object)
-      );
-    });
-
-    it('should push updated history to workspace state after execution', async () => {
-      await service.executeRequest(0);
-
-      expect(mockWs.onHistoryUpdated).toHaveBeenCalledWith(
-        expect.objectContaining({ fileId: 'file-1', history: [] })
-      );
-    });
-
-    it('should not execute if already executing', async () => {
-      // Start first execution (don't await)
-      const first = service.executeRequest(0);
-      // Attempt second while first is in progress
-      const second = service.executeRequest(0);
-
-      await Promise.all([first, second]);
-
-      expect(mockHttp.sendRequest).toHaveBeenCalledTimes(1);
-    });
-
-    it('should return early for invalid request index', async () => {
-      await service.executeRequest(99);
-
-      expect(mockHttp.sendRequest).not.toHaveBeenCalled();
-    });
-
-    it('should return early when files array has no current file', async () => {
-      configure([]);
-
-      await service.executeRequest(0);
-
-      expect(mockHttp.sendRequest).not.toHaveBeenCalled();
-    });
+  it('explains a skipped request', async () => {
+    const requests = [request({ name: 'login' }), request({ name: 'me', depends: 'login' })];
+    setup(fileTab({ requests }), [
+      step({ status: 500 }),
+      step({ index: 1, status: 0, statusText: '', body: '', skipped: true, error: 'skipped: login failed' }),
+    ]);
+    await service.executeRequestByIndex(1);
+    expect(files()[0].responseData[1]).toMatchObject({ statusText: 'Skipped', skipped: true, body: 'skipped: login failed' });
   });
 
-  // -----------------------------------------------------------------------
-  // Relative URLs and Mock Server Integration
-  // -----------------------------------------------------------------------
-
-  describe('relative URLs and mock server integration', () => {
-    it('should prepend mock server port when mock server is running', async () => {
-      configure([
-        makeFileTab({
-          requests: [makeRequest({ url: '/users' })]
-        })
-      ]);
-      mockMockServer.status.set({ running: true, port: 9090, dbPath: '' });
-
-      await service.executeRequest(0);
-
-      expect(mockHttp.sendRequest).toHaveBeenCalledTimes(1);
-      expect(mockHttp.sendRequest).toHaveBeenCalledWith(
-        expect.objectContaining({ url: 'http://localhost:9090/users' }),
-        expect.any(Object),
-        expect.any(String),
-        expect.any(String)
-      );
-    });
-
-    it('should handle mock-offline error response when mock server is offline', async () => {
-      configure([
-        makeFileTab({
-          requests: [makeRequest({ url: '/users' })]
-        })
-      ]);
-      mockMockServer.status.set({ running: false, port: 9090, dbPath: '' });
-
-      await service.executeRequest(0);
-
-      expect(mockHttp.sendRequest).not.toHaveBeenCalled();
-      expect(mockWs.onFilesChange).toHaveBeenCalledTimes(1);
-      const updatedFiles: FileTab[] = mockWs.onFilesChange.mock.calls[0][0];
-      expect(updatedFiles[0].responseData[0]).toBeDefined();
-      expect(updatedFiles[0].responseData[0].status).toBe(0);
-      expect(updatedFiles[0].responseData[0].statusText).toBe('Mock Server Offline');
-      expect(updatedFiles[0].responseData[0].body).toContain('requires a running mock server');
-    });
+  it('completes relative URLs with the running mock server', async () => {
+    setup(fileTab({ requests: [request({ url: '/users' })] }));
+    mock.set({ running: true, port: 9090 });
+    await service.executeRequestByIndex(0);
+    expect(http.run.mock.calls[0][0].requests[0].url).toBe('http://localhost:9090/users');
   });
 
-  // -----------------------------------------------------------------------
-  // executeRequestByIndex (dedup guard)
-  // -----------------------------------------------------------------------
-
-  describe('executeRequestByIndex', () => {
-    it('should delegate to executeRequest', async () => {
-      const spy = vi.spyOn(service, 'executeRequest');
-
-      await service.executeRequestByIndex(0);
-
-      expect(spy).toHaveBeenCalledWith(0, undefined);
-    });
-
-    it('should skip duplicate execution for the same index while executing', async () => {
-      const spy = vi.spyOn(service, 'executeRequest');
-
-      const first = service.executeRequestByIndex(0);
-      const second = service.executeRequestByIndex(0);
-
-      await Promise.all([first, second]);
-
-      // First call triggers executeRequest, second is skipped by dedup guard
-      expect(spy).toHaveBeenCalledTimes(1);
-    });
+  it('explains relative URLs without a mock server instead of sending them', async () => {
+    setup(fileTab({ requests: [request({ url: '/users' })] }));
+    await service.executeRequestByIndex(0);
+    expect(http.run).not.toHaveBeenCalled();
+    expect(executed[0].response.statusText).toBe('Mock Server Offline');
+    expect(files()[0].responseData[0].body).toContain("'/users'");
   });
 
-  // -----------------------------------------------------------------------
-  // Error handling
-  // -----------------------------------------------------------------------
-
-  describe('error handling', () => {
-    it('should emit error response on sendRequest failure', async () => {
-      mockHttp.sendRequest.mockRejectedValue(new Error('Network Error'));
-
-      const spy = vi.fn();
-      service.requestExecuted.subscribe(spy);
-
-      await service.executeRequest(0);
-
-      expect(spy).toHaveBeenCalledTimes(1);
-      const emitted = spy.mock.calls[0][0];
-      expect(emitted.response.status).toBe(0);
-      expect(emitted.response.statusText).toBe('Network Error');
-    });
-
-    it('should push files with error response on failure', async () => {
-      mockHttp.sendRequest.mockRejectedValue(new Error('Connection refused'));
-
-      await service.executeRequest(0);
-
-      expect(mockWs.onFilesChange).toHaveBeenCalledTimes(1);
-      const updatedFiles: FileTab[] = mockWs.onFilesChange.mock.calls[0][0];
-      expect(updatedFiles[0].responseData[0].status).toBe(0);
-    });
-
-    it('should push error history on failure', async () => {
-      mockHttp.sendRequest.mockRejectedValue(new Error('Timeout'));
-
-      await service.executeRequest(0);
-
-      expect(mockHttp.addToHistory).toHaveBeenCalledTimes(1);
-      expect(mockHttp.addToHistory).toHaveBeenCalledWith(
-        'file-1',
-        expect.objectContaining({ status: 0 }),
-        undefined,
-        expect.any(Object)
-      );
-    });
-
-    it('should reset executing state after error', async () => {
-      mockHttp.sendRequest.mockRejectedValue(new Error('fail'));
-
-      await service.executeRequest(0);
-
-      // Should be able to execute again (not stuck in executing state)
-      mockHttp.sendRequest.mockResolvedValue(makeResponseData());
-      await service.executeRequest(0);
-
-      expect(mockHttp.sendRequest).toHaveBeenCalledTimes(2);
-    });
+  it('reports a lost service as a failed response', async () => {
+    setup(fileTab());
+    http.run.mockRejectedValue(new Error('service gone'));
+    await service.executeRequestByIndex(0);
+    expect(executed[0].response).toMatchObject({ status: 0, error: 'service gone' });
+    expect(files()[0].responseData[0].error).toBe('service gone');
   });
 
-  // -----------------------------------------------------------------------
-  // Request cancellation
-  // -----------------------------------------------------------------------
-
-  describe('cancellation', () => {
-    it('should handle cancellation error gracefully', async () => {
-      mockHttp.sendRequest.mockRejectedValue({ cancelled: true });
-
-      const execSpy = vi.fn();
-      service.requestExecuted.subscribe(execSpy);
-
-      await service.executeRequest(0);
-
-      // Should emit cancelled response
-      expect(mockWs.onFilesChange).toHaveBeenCalledTimes(1);
-      expect(execSpy).toHaveBeenCalledTimes(1);
-      const emitted = execSpy.mock.calls[0][0];
-      expect(emitted.response.statusText).toContain('Cancelled');
-    });
-
-    it('should not push history for cancelled requests', async () => {
-      mockHttp.sendRequest.mockRejectedValue({ cancelled: true });
-
-      await service.executeRequest(0);
-
-      expect(mockHttp.addToHistory).not.toHaveBeenCalled();
-    });
-
-    it('cancelActiveRequest should call httpService.cancelRequest', async () => {
-      // Start a request to set activeRequestId
-      const promise = service.executeRequest(0);
-
-      // Cancel while running
-      await service.cancelActiveRequest();
-
-      await promise;
-
-      expect(mockHttp.cancelRequest).toHaveBeenCalled();
-    });
-
-    it('cancelActiveRequest should do nothing when no active request', async () => {
-      await service.cancelActiveRequest();
-
-      expect(mockHttp.cancelRequest).not.toHaveBeenCalled();
-    });
+  it('keeps cancelled runs out of history', async () => {
+    setup(fileTab(), [step({ status: 0, cancelled: true, error: 'cancelled' })]);
+    await service.executeRequestByIndex(0);
+    expect(executed[0].response.cancelled).toBe(true);
+    expect(http.addToHistory).not.toHaveBeenCalled();
   });
 
-  // -----------------------------------------------------------------------
-  // Chained request execution
-  // -----------------------------------------------------------------------
+  it('runs one request at a time and cancels the active one', async () => {
+    setup(fileTab());
+    let finish!: (value: unknown) => void;
+    http.run.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const first = service.executeRequestByIndex(0, 'run-1');
+    await service.executeRequestByIndex(0, 'run-2');
+    await service.cancelActiveRequest();
+    expect(http.run).toHaveBeenCalledTimes(1);
+    expect(http.cancelRequest).toHaveBeenCalledWith('run-1');
+    finish({ steps: [step()], session: {} });
+    await first;
+    http.cancelRequest.mockClear();
+    await service.cancelActiveRequest();
+    expect(http.cancelRequest).not.toHaveBeenCalled();
+  });
 
-  describe('chained request execution', () => {
-    beforeEach(() => {
-      configure([
-        makeFileTab({
-          requests: [
-            makeRequest({ name: 'login', method: 'POST', url: 'https://api.example.com/login' }),
-            makeRequest({ name: 'getData', depends: 'login' })
-          ]
-        })
-      ]);
-    });
+  it('ignores an unknown request index', async () => {
+    setup(fileTab());
+    await service.executeRequestByIndex(9);
+    expect(http.run).not.toHaveBeenCalled();
+  });
 
-    it('should call executeChain for requests with depends', async () => {
-      await service.executeRequest(1);
+  describe('load tests', () => {
+    const loadFile = () => fileTab({ requests: [request({ name: 'load', loadTest: { users: 5 } })] });
 
-      expect(mockHttp.executeChain).toHaveBeenCalledTimes(1);
-      expect(mockHttp.sendRequest).not.toHaveBeenCalled();
-    });
-
-    it('should push files with chain response', async () => {
-      await service.executeRequest(1);
-
-      expect(mockWs.onFilesChange).toHaveBeenCalledTimes(1);
-      const updatedFiles: FileTab[] = mockWs.onFilesChange.mock.calls[0][0];
-      expect(updatedFiles[0].responseData[1]).toBeDefined();
-    });
-
-    it('should notify chain completion', async () => {
-      await service.executeRequest(1);
-
-      expect(mockNotification.notifyChainComplete).toHaveBeenCalledWith(
-        1,     // chain length (responses count)
-        42,    // total duration
-        true   // all successful
-      );
-    });
-
-    it('should report not all successful when chain has failures', async () => {
-      mockHttp.executeChain.mockResolvedValue({
-        responses: [makeResponseData({ status: 500, statusText: 'Error', responseTime: 100 })],
-        requestPreviews: [{ method: 'GET', url: 'https://example.com', headers: {} }]
+    it('reports metrics, progress and completion after history is saved', async () => {
+      setup(loadFile());
+      const progress: unknown[] = [];
+      service.requestProgress.subscribe((p) => progress.push(p));
+      http.executeLoadTest.mockImplementation(async (_payload: unknown, config: unknown, onProgress: (p: unknown) => void) => {
+        expect(config).toEqual({ users: 5 });
+        onProgress({ requestId: 'x', type: 'load' });
+        return { startTime: 1000, endTime: 3000 };
       });
-
-      await service.executeRequest(1);
-
-      expect(mockNotification.notifyChainComplete).toHaveBeenCalledWith(
-        1,
-        100,
-        false
-      );
+      http.addToHistory.mockImplementation(async () => {
+        expect(executed).toHaveLength(0);
+        return [];
+      });
+      await service.executeRequestByIndex(0);
+      expect(progress).toHaveLength(1);
+      expect(executed[0].response).toMatchObject({ statusText: 'Load Test Complete', loadTestMetrics: { totalRequests: 100 } });
+      expect(notify.notifyLoadTestComplete).toHaveBeenCalledWith('load', 100, 2000, 20);
     });
 
-    it('should handle chain execution errors', async () => {
-      mockHttp.executeChain.mockRejectedValue(new Error('Chain failed'));
-
-      const spy = vi.fn();
-      service.requestExecuted.subscribe(spy);
-
-      await service.executeRequest(1);
-
-      expect(spy).toHaveBeenCalledTimes(1);
-      const emitted = spy.mock.calls[0][0];
-      expect(emitted.response.statusText).toBe('Chain Error');
-    });
-
-    it('should handle cancellation during chain execution', async () => {
-      mockHttp.executeChain.mockRejectedValue({ cancelled: true });
-
-      await service.executeRequest(1);
-
-      expect(mockWs.onFilesChange).toHaveBeenCalledTimes(1);
-      const response = mockWs.onFilesChange.mock.calls[0][0][0].responseData[1];
-      expect(response.statusText).toContain('Cancelled');
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Load test execution
-  // -----------------------------------------------------------------------
-
-  describe('load test execution', () => {
-    beforeEach(() => {
-      configure([
-        makeFileTab({
-          requests: [
-            makeRequest({
-              name: 'loadTest',
-              loadTest: { duration: '10s', users: 10 }
-            })
-          ]
-        })
-      ]);
-    });
-
-    it('should call executeLoadTest for requests with loadTest config', async () => {
-      await service.executeRequest(0);
-
-      expect(mockHttp.executeLoadTest).toHaveBeenCalledTimes(1);
-      expect(mockHttp.sendRequest).not.toHaveBeenCalled();
-    });
-
-    it('should calculate metrics from load test results', async () => {
-      await service.executeRequest(0);
-
-      expect(mockHttp.calculateLoadTestMetrics).toHaveBeenCalledWith(
-        expect.objectContaining({ totalRequests: 100 })
-      );
-    });
-
-    it('should emit requestExecuted with loadTestMetrics', async () => {
-      const spy = vi.fn();
-      service.requestExecuted.subscribe(spy);
-
-      await service.executeRequest(0);
-
-      expect(spy).toHaveBeenCalledTimes(1);
-      const emitted = spy.mock.calls[0][0];
-      expect(emitted.response.loadTestMetrics).toBeDefined();
-      expect(emitted.response.loadTestMetrics.totalRequests).toBe(100);
-    });
-
-    it('should notify load test completion', async () => {
-      await service.executeRequest(0);
-
-      expect(mockNotification.notifyLoadTestComplete).toHaveBeenCalledWith(
-        'loadTest',
-        100,
-        1000, // endTime - startTime
-        20    // averageResponseTime
-      );
-    });
-
-    it('should emit requestProgress during load test', async () => {
-      const progressSpy = vi.fn();
-      service.requestProgress.subscribe(progressSpy);
-
-      // Make executeLoadTest call the progress callback
-      mockHttp.executeLoadTest.mockImplementation(
-        async (_req, _vars, _env, _id, onProgress) => {
-          if (onProgress) {
-            onProgress({
-              requestId: 'test-id',
-              type: 'load',
-              startedAt: Date.now(),
-              totalSent: 50,
-              done: false
-            });
-          }
-          return makeLoadTestResults();
-        }
-      );
-
-      await service.executeRequest(0);
-
-      expect(progressSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'load', totalSent: 50 })
-      );
-    });
-
-    it('should handle load test errors', async () => {
-      mockHttp.executeLoadTest.mockRejectedValue(new Error('Load test timeout'));
-
-      const spy = vi.fn();
-      service.requestExecuted.subscribe(spy);
-
-      await service.executeRequest(0);
-
-      expect(spy).toHaveBeenCalledTimes(1);
-      const emitted = spy.mock.calls[0][0];
-      expect(emitted.response.statusText).toBe('Load Test Error');
-    });
-
-    it('should report a cancelled load test as cancelled, not an error', async () => {
-      mockHttp.executeLoadTest.mockRejectedValue({ cancelled: true });
-
-      const spy = vi.fn();
-      service.requestExecuted.subscribe(spy);
-
-      await service.executeRequest(0);
-
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy.mock.calls[0][0].response.statusText).not.toBe('Load Test Error');
-      expect(spy.mock.calls[0][0].response).toEqual(expect.objectContaining(buildCancelledResponse()));
-    });
-
-    it('should emit completion only after history is recorded', async () => {
-      const order: string[] = [];
-      mockHttp.addToHistory.mockImplementation(async () => { order.push('history'); return []; });
-      service.requestExecuted.subscribe(() => order.push('executed'));
-
-      await service.executeRequest(0);
-
-      expect(order).toEqual(['history', 'executed']);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Response data handling
-  // -----------------------------------------------------------------------
-
-  describe('response data handling', () => {
-    it('should include chainItems in emitted response', async () => {
-      const spy = vi.fn();
-      service.requestExecuted.subscribe(spy);
-
-      await service.executeRequest(0);
-
-      const emitted = spy.mock.calls[0][0];
-      expect(emitted.response.chainItems).toBeDefined();
-      expect(Array.isArray(emitted.response.chainItems)).toBe(true);
-    });
-
-    it('should use named request in notification', async () => {
-      configure([
-        makeFileTab({
-          requests: [makeRequest({ name: 'myEndpoint' })]
-        })
-      ]);
-
-      await service.executeRequest(0);
-
-      expect(mockNotification.notifyRequestComplete).toHaveBeenCalledWith(
-        'myEndpoint',
-        200,
-        42
-      );
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Environment / variable handling
-  // -----------------------------------------------------------------------
-
-  describe('environment handling', () => {
-    it('should pass combined variables to sendRequest', async () => {
-      configure(
-        [
-          makeFileTab({
-            variables: { baseUrl: 'https://api.example.com' },
-            environments: { dev: { host: 'localhost' } }
-          })
-        ],
-        0,
-        'dev'
-      );
-
-      await service.executeRequest(0);
-
-      expect(mockHttp.sendRequest).toHaveBeenCalledWith(
-        expect.any(Object),
-        expect.objectContaining({ baseUrl: 'https://api.example.com' }),
-        expect.any(String),
-        expect.any(String)
-      );
+    it('distinguishes cancelled tests from failures', async () => {
+      setup(loadFile());
+      http.executeLoadTest.mockResolvedValue({ startTime: 0, endTime: 1, cancelled: true });
+      await service.executeRequestByIndex(0);
+      expect(executed[0].response.statusText).toBe('Load Test Cancelled');
+      http.executeLoadTest.mockRejectedValue(new Error('unresolved variable: host'));
+      await service.executeRequestByIndex(0);
+      expect(executed[1].response.error).toBe('unresolved variable: host');
     });
   });
 });

@@ -58,6 +58,7 @@ describe('HeaderComponent', () => {
       files: vi.fn().mockReturnValue([]),
       currentFileIndex: vi.fn().mockReturnValue(0),
       tabsLocked: vi.fn().mockReturnValue(false),
+      dirtyTabs: vi.fn().mockReturnValue([]),
       currentFileEnvironments: vi.fn().mockReturnValue([]),
       currentEnv: vi.fn().mockReturnValue(''),
       currentFileRequestNames: vi.fn().mockReturnValue([]),
@@ -69,7 +70,7 @@ describe('HeaderComponent', () => {
       onCurrentEnvChange: vi.fn(),
       openFilesFromDisk: vi.fn().mockResolvedValue(undefined),
       addFileFromContent: vi.fn(),
-      importCollection: vi.fn().mockResolvedValue(0),
+      importCollection: vi.fn().mockResolvedValue(null),
       openExamplesFile: vi.fn().mockResolvedValue(undefined),
       openMockDemoFile: vi.fn().mockResolvedValue(undefined),
       revealInFinder: vi.fn().mockResolvedValue(undefined),
@@ -82,12 +83,19 @@ describe('HeaderComponent', () => {
       toggleHistory: vi.fn(),
       toggleOutlinePanel: vi.fn(),
       toggleCommandPalette: vi.fn(),
+      showHistory: () => false,
       consoleActiveTab: mockConsoleActiveTab,
       consoleOpen: mockConsoleOpen,
+      openConsole: (tab: any) => {
+        mockConsoleActiveTab.set(tab);
+        mockConsoleOpen.set(true);
+      },
     };
     mockFileSave = {
-      saveCurrentFile: vi.fn().mockResolvedValue(undefined),
-      saveCurrentFileAs: vi.fn().mockResolvedValue(undefined),
+      saveCurrentFile: vi.fn().mockResolvedValue('saved'),
+      saveCurrentFileAs: vi.fn().mockResolvedValue('saved'),
+      saveFileAtIndex: vi.fn().mockResolvedValue('saved'),
+      saveAllDirty: vi.fn().mockResolvedValue(true),
     };
     mockToast = {
       success: vi.fn(),
@@ -231,7 +239,7 @@ describe('HeaderComponent', () => {
     expect(contextMenuEl).toBeTruthy();
   });
 
-  it('should show "Reveal in Finder" when file has a filePath', () => {
+  it('should show "Show in File Manager" when file has a filePath', () => {
     mockWs.files.mockReturnValue([
       makeTab({ id: '1', name: 'a.http', filePath: '/some/path.http' }),
     ]);
@@ -243,7 +251,7 @@ describe('HeaderComponent', () => {
 
     const items = fixture.nativeElement.querySelectorAll('.rr-menu--context .rr-menu__item');
     const labels = Array.from(items).map((el: any) => el.textContent?.trim());
-    expect(labels).toContain('Reveal in Finder');
+    expect(labels).toContain('Show in File Manager');
   });
 
   it('should show "File not saved" note when file has no filePath', () => {
@@ -300,7 +308,7 @@ describe('HeaderComponent', () => {
     fixture.detectChanges();
 
     const items = fixture.nativeElement.querySelectorAll('.rr-menu--context .rr-menu__item') as NodeListOf<HTMLButtonElement>;
-    const btn = Array.from(items).find((el) => el.textContent?.trim() === 'Reveal in Finder')!;
+    const btn = Array.from(items).find((el) => el.textContent?.trim() === 'Show in File Manager')!;
     btn.click();
 
     expect(mockWs.revealInFinder).toHaveBeenCalledWith(2);
@@ -479,7 +487,7 @@ describe('HeaderComponent', () => {
     expect(component.moreMenu.show).toBe(false);
   });
 
-  it('should call ws.importCollection("postman") from more menu', () => {
+  it('should call ws.importCollection("files") from more menu', () => {
     component.moreMenu = { show: true, x: 0, y: 0 };
     fixture.detectChanges();
 
@@ -487,11 +495,11 @@ describe('HeaderComponent', () => {
     const btn = Array.from(items).find((el) => el.textContent?.includes('Import Postman'))!;
     btn.click();
 
-    expect(mockWs.importCollection).toHaveBeenCalledWith('postman');
+    expect(mockWs.importCollection).toHaveBeenCalledWith('files');
     expect(component.moreMenu.show).toBe(false);
   });
 
-  it('should call ws.importCollection("bruno") from more menu', () => {
+  it('should call ws.importCollection("folder") from more menu', () => {
     component.moreMenu = { show: true, x: 0, y: 0 };
     fixture.detectChanges();
 
@@ -499,7 +507,7 @@ describe('HeaderComponent', () => {
     const btn = Array.from(items).find((el) => el.textContent?.includes('Import Bruno'))!;
     btn.click();
 
-    expect(mockWs.importCollection).toHaveBeenCalledWith('bruno');
+    expect(mockWs.importCollection).toHaveBeenCalledWith('folder');
     expect(component.moreMenu.show).toBe(false);
   });
 
@@ -594,7 +602,7 @@ describe('HeaderComponent', () => {
     fixture.detectChanges();
 
     const items = fixture.nativeElement.querySelectorAll('.rr-menu--more .rr-menu__item') as NodeListOf<HTMLButtonElement>;
-    const btn = Array.from(items).find((el) => el.textContent?.includes('Search Requests'))!;
+    const btn = Array.from(items).find((el) => el.textContent?.includes('Go to…'))!;
     btn.click();
 
     expect(mockPanels.toggleCommandPalette).toHaveBeenCalled();

@@ -9,16 +9,29 @@
         <div class="history-drawer__subtitle history-drawer__subtitle--empty">No entries yet</div>
       }
     </div>
-    <button type="button" class="rr-icon-btn history-drawer__close" (click)="panels.showHistory.set(false)" aria-label="Close history">
-      <app-icon name="close" class="rr-icon rr-icon--md"></app-icon>
-    </button>
+    <div class="history-drawer__actions">
+      @if (ws.history().length > 0) {
+        <button
+          type="button"
+          class="rr-icon-btn history-drawer__clear"
+          (click)="clearHistory()"
+          title="Clear all history for this file"
+          aria-label="Clear history">
+          <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        </button>
+      }
+      <button type="button" class="rr-icon-btn history-drawer__close" (click)="panels.showHistory.set(false)" aria-label="Close history">
+        <app-icon name="close" class="rr-icon rr-icon--md"></app-icon>
+      </button>
+    </div>
   </div>
 
   <div class="history-drawer__body rr-no-scrollbar">
     @if (ws.history().length > 0) {
       <div class="history-list">
         @for (item of ws.history(); track item.timestamp) {
-          <div
+          <button
+            type="button"
             class="history-item"
             [class.history-item--selected]="ws.selectedHistoryItem() === item"
             (click)="viewHistory(item)"
@@ -39,7 +52,7 @@
             <div class="history-item__url rr-mono" [title]="item.url">{{ item.url }}</div>
 
             <div class="history-item__bottom">{{ formatTime(item.timestamp) }}</div>
-          </div>
+          </button>
         }
       </div>
     } @else {

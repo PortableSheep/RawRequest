@@ -1,6 +1,19 @@
 <nav class="rr-topbar">
+    <button
+        type="button"
+        class="rr-btn btn-ambient rr-files-btn"
+        (click)="workspace.toggleSidebar()"
+        [title]="'Files (' + shortcutHint('app:toggleSidebar') + ')'"
+        aria-label="Files"
+        [attr.aria-expanded]="workspace.sidebarOpen()"
+    >
+        <svg xmlns="http://www.w3.org/2000/svg" class="rr-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />
+        </svg>
+    </button>
     <div class="rr-tabs rr-no-scrollbar">
         <ul
+            #tabList
             class="rr-tabs__list"
             (dragover)="handleTabStripDragOver($event)"
             (drop)="handleTabStripDrop($event)"
@@ -13,6 +26,7 @@
                     [class.rr-tab--locked]="locked && ws.currentFileIndex() !== i"
                     [attr.aria-disabled]="locked && ws.currentFileIndex() !== i ? 'true' : null"
                     [attr.title]="locked && ws.currentFileIndex() !== i ? 'Locked while a request is running' : null"
+                    [class.rr-tab--dirty]="ws.dirtyTabs()[i]"
                     [class.rr-tab--dragging]="draggingIndex === i"
                     [class.rr-tab--dragover]="dragOverIndex === i"
                     (dragstart)="handleTabDragStart($event, i)"
@@ -27,16 +41,24 @@
                         href="#"
                         (click)="$event.preventDefault(); ws.onCurrentFileIndexChange(i)"
                     >
-                        <span class="rr-tab__title" [title]="file.displayName || file.name">
+                        <span class="rr-tab__title" [title]="(file.displayName || file.name) + (ws.dirtyTabs()[i] ? ' (unsaved changes)' : '')">
                           {{file.displayName || file.name}}
                         </span>
+
+                        <span
+                            class="rr-tab__dirty-dot"
+                            [style.display]="ws.dirtyTabs()[i] ? null : 'none'"
+                            title="Unsaved changes"
+                            aria-label="Unsaved changes"
+                            role="img"
+                        ></span>
 
                         <button
                             type="button"
                             class="rr-icon-btn rr-icon-btn--danger"
                             draggable="false"
                             [disabled]="locked"
-                            (click)="$event.stopPropagation(); $event.preventDefault(); ws.closeTab(i)"
+                            (click)="$event.stopPropagation(); $event.preventDefault(); requestCloseTab(i)"
                             title="Close File"
                         >
                             <span class="rr-sr-only">Close file</span>
@@ -58,7 +80,7 @@
                         class="rr-menu__item"
                         (click)="handleRevealInFinder()">
                     <svg xmlns="http://www.w3.org/2000/svg" class="rr-btn__icon" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z"/><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" /></svg>
-                    <span>Reveal in Finder</span>
+                    <span>Show in File Manager</span>
                 </button>
             } @else {
                 <div class="rr-menu__note">
@@ -154,7 +176,7 @@
                 class="rr-btn btn-ambient"
                 (click)="openFile()"
                 [disabled]="ws.tabsLocked()"
-                title="Open File"
+                title="Open files"
                 aria-label="Open existing file"
         >
             <svg xmlns="http://www.w3.org/2000/svg" class="rr-btn__icon rr-icon--primary" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" /><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" /></svg>
@@ -196,6 +218,19 @@
                 </button>
             </div>
         }
+
+        <button
+            type="button"
+            class="rr-btn btn-ambient rr-files-btn"
+            (click)="panels.toggleHistory()"
+            [title]="'History (' + shortcutHint('app:toggleHistory') + ')'"
+            aria-label="History"
+            [attr.aria-expanded]="panels.showHistory()"
+        >
+            <svg xmlns="http://www.w3.org/2000/svg" class="rr-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 8v4l2 2" /><path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" />
+            </svg>
+        </button>
 
         <button
             type="button"
@@ -245,20 +280,20 @@
                 <button
                         type="button"
                         class="rr-menu__item"
-                        (click)="handleImportPostmanClick()"
+                        (click)="importCollection('files')"
                         role="menuitem"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="rr-btn__icon" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z"/><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" /><path d="M12 11v6" /><path d="M9 14l3 3l3 -3" /></svg>
-                    <span>Import Postman Collection…</span>
+                    <span>Import Postman, Insomnia, OpenAPI…</span>
                 </button>
                 <button
                         type="button"
                         class="rr-menu__item"
-                        (click)="handleImportBrunoClick()"
+                        (click)="importCollection('folder')"
                         role="menuitem"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="rr-btn__icon" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z"/><path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" /><path d="M12 11v6" /><path d="M9 14l3 3l3 -3" /></svg>
-                    <span>Import Bruno Collection…</span>
+                    <span>Import Bruno Folder…</span>
                 </button>
                 <div class="rr-menu__sep" aria-hidden="true"></div>
                 <button
@@ -287,7 +322,7 @@
                         role="menuitem"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="rr-btn__icon" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" /><circle cx="10" cy="10" r="7" /><path d="M21 21l-6 -6" /></svg>
-                    <span>Search Requests ({{ shortcutHint('app:toggleCommandPalette') }})</span>
+                    <span>Go to… ({{ shortcutHint('app:toggleCommandPalette') }})</span>
                 </button>
                 <button
                         type="button"

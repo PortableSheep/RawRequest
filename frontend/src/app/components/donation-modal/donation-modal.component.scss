@@ -46,7 +46,7 @@
 .donation-modal__heart-icon {
 	width: 40px;
 	height: 40px;
-	color: rgba(251, 113, 133, 0.95);
+	color: var(--rr-error-light);
 	filter: drop-shadow(0 6px 14px rgba(244, 63, 94, 0.25));
 	animation: donation-heart-pulse 1600ms ease-in-out infinite;
 }
@@ -58,7 +58,7 @@
 
 .donation-modal__spark {
 	position: absolute;
-	color: rgba(250, 204, 21, 0.9);
+	color: var(--rr-warning-light);
 	filter: drop-shadow(0 6px 14px rgba(250, 204, 21, 0.18));
 }
 

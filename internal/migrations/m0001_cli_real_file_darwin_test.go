@@ -301,7 +301,7 @@ func TestShellQuote(t *testing.T) {
 	cases := map[string]string{
 		"/usr/local/bin/rawrequest": `'/usr/local/bin/rawrequest'`,
 		"path with spaces":          `'path with spaces'`,
-		`weird'quote`:                `'weird'\''quote'`,
+		`weird'quote`:               `'weird'\''quote'`,
 	}
 	for in, want := range cases {
 		if got := shellQuote(in); got != want {

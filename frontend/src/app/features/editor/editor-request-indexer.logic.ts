@@ -1,10 +1,15 @@
-import { extractMethodFromLine, isMethodLine, isSeparatorLine } from '../../utils/http-file-analysis';
+import { locateRequests } from '../../services/parser/parse-http-file';
 
 export interface RequestBlock {
   from: number;
   to: number;
+  /** Start of the request line. */
+  line: number;
   index: number;
-  method: string | null;
+  method: string;
+  isMock: boolean;
+  hasDepends: boolean;
+  hasLoad: boolean;
 }
 
 /**
@@ -17,56 +22,38 @@ export interface DocLike {
   line(n: number): { from: number; to: number; text: string };
 }
 
+const cache = new WeakMap<DocLike, RequestBlock[]>();
+
 /**
- * Build an ordered array of request blocks from the document.
- * Each block records the character range (`from`/`to`) and 0-based request `index`.
+ * Locates every request in the document. Positions come from the parser that
+ * supplies the request list, so `index` always names the same request there.
+ * Documents are immutable, so results are kept for as long as they live.
  */
 export function computeRequestBlockIndex(doc: DocLike): RequestBlock[] {
-  const blocks: RequestBlock[] = [];
-
-  let inRequest = false;
-  let currentFrom: number | null = null;
-  let currentMethod: string | null = null;
-  let index = 0;
-
-  for (let lineNo = 1; lineNo <= doc.lines; lineNo++) {
-    const line = doc.line(lineNo);
-    const text = line.text;
-
-    if (isSeparatorLine(text)) {
-      if (inRequest && currentFrom !== null) {
-        const end = line.from - 1;
-        if (end > currentFrom) {
-          blocks.push({ from: currentFrom, to: end, index, method: currentMethod });
-          index++;
-        }
-      }
-      inRequest = false;
-      currentFrom = null;
-      currentMethod = null;
-      continue;
-    }
-
-    if (isMethodLine(text) && !inRequest) {
-      inRequest = true;
-      currentMethod = extractMethodFromLine(text);
-      let blockStart = line.from;
-      for (let back = lineNo - 1; back >= 1; back--) {
-        const prev = doc.line(back);
-        if (isSeparatorLine(prev.text)) break;
-        const trimmed = prev.text.trim();
-        if (!trimmed.startsWith('@')) break;
-        blockStart = prev.from;
-      }
-      currentFrom = blockStart;
-    }
+  let blocks = cache.get(doc);
+  if (!blocks) {
+    blocks = locateBlocks(doc);
+    cache.set(doc, blocks);
   }
-
-  if (inRequest && currentFrom !== null) {
-    blocks.push({ from: currentFrom, to: doc.length, index, method: currentMethod });
-  }
-
   return blocks;
+}
+
+function locateBlocks(doc: DocLike): RequestBlock[] {
+  const lines = Array.from({ length: doc.lines }, (_, i) => doc.line(i + 1).text);
+  return locateRequests(lines).map(({ request, line, end }, index) => {
+    let first = line;
+    while (first > 0 && lines[first - 1].trimStart().startsWith('@')) first--;
+    return {
+      from: doc.line(first + 1).from,
+      to: end >= lines.length ? doc.length : doc.line(end + 1).from - 1,
+      line: doc.line(line + 1).from,
+      index,
+      method: request.method,
+      isMock: !!request.isMock,
+      hasDepends: !!request.depends,
+      hasLoad: !!request.loadTest,
+    };
+  });
 }
 
 /**

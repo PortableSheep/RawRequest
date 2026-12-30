@@ -32,9 +32,9 @@ function createService(savedFiles: FileTab[] = []) {
   const appBridgeMock: vi.Mocked<Partial<AppBridgeContract>> = {
     openFileDialog: vi.fn(),
     readFileContents: vi.fn(),
-    openImportFileDialog: vi.fn(),
+    openImportFilesDialog: vi.fn(),
     openImportDirectoryDialog: vi.fn(),
-    importFromPath: vi.fn(),
+    importPaths: vi.fn(),
   };
 
   const injector = Injector.create({
@@ -464,53 +464,55 @@ describe('WorkspaceFacadeService.importCollectionFromDisk', () => {
     localStorage.clear();
   });
 
-  it('uses the file dialog for postman imports', async () => {
+  it('uses the file dialog for exported files', async () => {
     const { service, appBridgeMock } = createService();
-    (appBridgeMock.openImportFileDialog as vi.Mock).mockResolvedValue('/tmp/collection.json');
-    (appBridgeMock.importFromPath as vi.Mock).mockResolvedValue({
+    (appBridgeMock.openImportFilesDialog as vi.Mock).mockResolvedValue(['/tmp/collection.json', '/tmp/dev.json']);
+    (appBridgeMock.importPaths as vi.Mock).mockResolvedValue({
       Files: [{ Name: 'imported.http', Content: 'GET https://example.com' }],
+      Warnings: ['Check auth.'],
     });
 
-    const result = await service.importCollectionFromDisk('key', [], 'postman');
+    const result = await service.importCollectionFromDisk('key', [], 'files');
 
-    expect(appBridgeMock.openImportFileDialog).toHaveBeenCalled();
+    expect(appBridgeMock.openImportFilesDialog).toHaveBeenCalled();
     expect(appBridgeMock.openImportDirectoryDialog).not.toHaveBeenCalled();
-    expect(appBridgeMock.importFromPath).toHaveBeenCalledWith('/tmp/collection.json');
+    expect(appBridgeMock.importPaths).toHaveBeenCalledWith(['/tmp/collection.json', '/tmp/dev.json']);
     expect(result?.count).toBe(1);
+    expect(result?.warnings).toEqual(['Check auth.']);
     expect(result?.state.files.some((f) => f.name === 'imported.http')).toBe(true);
   });
 
-  it('uses the directory dialog for bruno imports', async () => {
+  it('uses the directory dialog for folders', async () => {
     const { service, appBridgeMock } = createService();
     (appBridgeMock.openImportDirectoryDialog as vi.Mock).mockResolvedValue('/tmp/bruno-collection');
-    (appBridgeMock.importFromPath as vi.Mock).mockResolvedValue({
+    (appBridgeMock.importPaths as vi.Mock).mockResolvedValue({
       Files: [{ Name: 'a.http', Content: 'GET /a' }, { Name: 'b.http', Content: 'GET /b' }],
     });
 
-    const result = await service.importCollectionFromDisk('key', [], 'bruno');
+    const result = await service.importCollectionFromDisk('key', [], 'folder');
 
     expect(appBridgeMock.openImportDirectoryDialog).toHaveBeenCalled();
-    expect(appBridgeMock.openImportFileDialog).not.toHaveBeenCalled();
-    expect(appBridgeMock.importFromPath).toHaveBeenCalledWith('/tmp/bruno-collection');
+    expect(appBridgeMock.openImportFilesDialog).not.toHaveBeenCalled();
+    expect(appBridgeMock.importPaths).toHaveBeenCalledWith(['/tmp/bruno-collection']);
     expect(result?.count).toBe(2);
   });
 
   it('returns null when the dialog is cancelled', async () => {
     const { service, appBridgeMock } = createService();
-    (appBridgeMock.openImportFileDialog as vi.Mock).mockResolvedValue('');
+    (appBridgeMock.openImportFilesDialog as vi.Mock).mockResolvedValue([]);
 
-    const result = await service.importCollectionFromDisk('key', [], 'postman');
+    const result = await service.importCollectionFromDisk('key', [], 'files');
 
     expect(result).toBeNull();
-    expect(appBridgeMock.importFromPath).not.toHaveBeenCalled();
+    expect(appBridgeMock.importPaths).not.toHaveBeenCalled();
   });
 
   it('returns null when the import produces no files', async () => {
     const { service, appBridgeMock } = createService();
-    (appBridgeMock.openImportFileDialog as vi.Mock).mockResolvedValue('/tmp/empty.json');
-    (appBridgeMock.importFromPath as vi.Mock).mockResolvedValue({ Files: [] });
+    (appBridgeMock.openImportFilesDialog as vi.Mock).mockResolvedValue(['/tmp/empty.json']);
+    (appBridgeMock.importPaths as vi.Mock).mockResolvedValue({ Files: [] });
 
-    const result = await service.importCollectionFromDisk('key', [], 'postman');
+    const result = await service.importCollectionFromDisk('key', [], 'files');
 
     expect(result).toBeNull();
   });
