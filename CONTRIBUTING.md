@@ -5,8 +5,8 @@ structure, entry points, generated code, and build requirements), see
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Prerequisites
-- Go 1.24+
-- Node.js 20+
+- Go 1.26.12+
+- Node.js 20.19+
 - Wails CLI: https://wails.io/docs/gettingstarted/installation
 
 ## Setup
