@@ -99,5 +99,6 @@ func startMCPServer(opts *cli.Options) error {
 		SecretResolver: opts.SecretResolver,
 		Version:        app.Version,
 		Workspace:      opts.Workspace,
+		AllowHosts:     opts.AllowHosts,
 	})
 }

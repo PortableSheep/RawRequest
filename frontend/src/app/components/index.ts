@@ -6,6 +6,7 @@ export { LoadTestResultsModalComponent } from './load-test-results-modal/load-te
 export { DonationModalComponent } from './donation-modal/donation-modal.component';
 export { SecretsModalComponent } from './secrets-modal/secrets-modal.component';
 export { DeleteConfirmModalComponent } from './delete-confirm-modal/delete-confirm-modal.component';
+export { ConfirmDialogComponent } from './confirm-dialog/confirm-dialog.component';
 export { ConsoleDrawerComponent } from './console-drawer/console-drawer.component';
 export { UpdateNotificationComponent } from './update-notification/update-notification.component';
 export { ScriptSnippetModalComponent } from './script-snippet-modal/script-snippet-modal.component';

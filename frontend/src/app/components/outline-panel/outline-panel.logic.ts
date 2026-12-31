@@ -18,7 +18,7 @@ export function buildOutlineEntries(requests: Request[]): OutlineEntry[] {
     .map((r, i) => ({
       requestIndex: i,
       method: (r.method || 'GET').toUpperCase(),
-      label: r.name || r.url || '(unnamed)',
+      label: r.name || r.title || r.url || '(unnamed)',
       url: r.url || '',
       group: r.group || null,
       isMock: !!r.isMock

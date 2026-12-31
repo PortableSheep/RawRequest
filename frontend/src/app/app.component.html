@@ -18,15 +18,32 @@
 
     <main class="rr-app__main">
         <div class="rr-shell">
+            <div class="rr-workspace">
+            @if (workspace.sidebarOpen()) {
+                <aside class="glass-panel glass-panel--static rr-main-pane rr-workspace__side" aria-label="Files">
+                    <app-workspace-sidebar (requestSelect)="openRequest($event)" (requestRun)="openRequest($event, true)"></app-workspace-sidebar>
+                </aside>
+            }
             <div
                 #mainSplit
                 class="rr-split"
+                [class.rr-split--row]="splitPane.isSplitLayout"
                 [style.gridTemplateColumns]="splitPane.splitGridTemplateColumns"
             >
                 <div class="glass-panel glass-panel--static rr-panel rr-panel--accent-blue rr-main-pane rr-main-pane--left">
                     <div class="rr-panel__header">
                         <span class="rr-panel__header-label">Editor</span>
                         <div style="display: flex; align-items: center; gap: 4px;">
+                            <button
+                                type="button"
+                                class="rr-btn rr-btn--ghost"
+                                (click)="runAll()"
+                                [disabled]="isRequestRunningSignal()"
+                                [title]="'Run every request in this file (' + shortcutHint('app:runAll') + ')'"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v14l8-7zM12 5v14l8-7z"/></svg>
+                                <span>Run all</span>
+                            </button>
                             <button
                                 type="button"
                                 class="rr-btn rr-btn--ghost"
@@ -62,7 +79,7 @@
                         [requestNames]="currentFileRequestNames()"
                         [executingRequestIndex]="pendingRequestIndexSignal()"
                         [lastExecutedRequestIndex]="lastExecutedRequestIndexSignal()"
-                        [isBusy]="isRequestRunningSignal()"
+                        [isBusy]="isRequestRunningSignal() && !live.connected()"
                         (contentChange)="onEditorContentChange($event)"
                         (requestExecute)="onRequestExecute($event)">
                     </app-editor>
@@ -91,39 +108,23 @@
                     </app-response-panel>
                 </div>
             </div>
+            </div>
         </div>
 
-        @if (activeRequestInfo; as active) {
+        @if (activeRequestInfo?.type === 'load') {
             <app-active-request-overlay></app-active-request-overlay>
         }
     </main>
-
-    @if (showHistoryEdgeTrigger()) {
-        <button
-            type="button"
-            class="rr-history-edge-trigger"
-            (click)="panels.toggleHistory()"
-            [title]="'Open history (' + shortcutHint('app:toggleHistory') + ')'"
-            aria-label="Open history"
-        >
-            <svg xmlns="http://www.w3.org/2000/svg" class="rr-icon rr-icon--sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 8l0 4l2 2" />
-                <path d="M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5" />
-            </svg>
-            <span class="rr-sr-only">Open history</span>
-        </button>
-    }
 
     <app-console-drawer
             [status]="footerStatus()">
     </app-console-drawer>
     <app-history-sidebar></app-history-sidebar>
    <app-outline-panel
-        (onRequestSelect)="scrollEditorToRequest($event)">
+        (onRequestSelect)="scrollEditorToRequest($event)"
+        (onRequestRun)="onRunRequestFromNav($event)">
    </app-outline-panel>
-   <app-command-palette
-        (onRequestSelect)="scrollEditorToRequest($event)">
-   </app-command-palette>
+   <app-command-palette [source]="paletteItems"></app-command-palette>
    <app-history-detail-modal
         [isOpen]="panels.showHistoryModal()"
         [item]="ws.selectedHistoryItem()"
@@ -136,14 +137,16 @@
     </app-load-test-results-modal>
     <app-donation-modal
         [isOpen]="panels.showDonationModal()"
-        (onClose)="panels.showDonationModal.set(false)"
-        (onDonate)="donate($event)">
+        (onClose)="panels.showDonationModal.set(false)">
     </app-donation-modal>
     <app-secrets-modal></app-secrets-modal>
     <app-version-manager></app-version-manager>
 
     <!-- Toast Container -->
     <app-toast-container></app-toast-container>
+
+    <!-- Generic in-app confirm dialog (replaces native confirm()) -->
+    <app-confirm-dialog></app-confirm-dialog>
 
     <!-- Update Notification -->
     <app-update-notification></app-update-notification>

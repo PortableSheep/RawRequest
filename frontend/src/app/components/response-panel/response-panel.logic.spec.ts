@@ -105,6 +105,15 @@ describe('response-panel.logic', () => {
       expect(getStatusClassForEntry(entry)).toBe('rr-status rr-status--pending');
     });
 
+    it('shows failed tests even when the status is fine', () => {
+      const entry = {
+        id: 'x', label: '', request: { method: 'GET', url: '', headers: {} }, isPrimary: true,
+        response: { status: 200, statusText: '200 OK', headers: {}, body: '', responseTime: 1, assertions: [{ passed: false, message: 'a' }, { passed: true, message: 'b' }] },
+      } as any;
+      expect(getStatusLabelForEntry(entry)).toBe('200 OK, 1 failed test');
+      expect(getStatusClassForEntry(entry)).toBe('rr-status rr-status--error');
+    });
+
     it('classifies status ranges correctly', () => {
       const mk = (status: number): ChainEntryPreview => ({
         id: 'x',

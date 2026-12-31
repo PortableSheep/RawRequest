@@ -166,3 +166,46 @@ func TestSanitizeFileID(t *testing.T) {
 		t.Fatalf("sanitizeFileID()=%q want %q", got, "a_b_c_d")
 	}
 }
+
+func TestClearFileHistory(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	app := NewApp()
+
+	// History next to the .http file
+	httpFile := filepath.Join(tmp, "requests.http")
+	responsesDir := filepath.Join(tmp, "requests.responses")
+	if err := os.MkdirAll(responsesDir, 0755); err != nil {
+		t.Fatalf("failed to create responses dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(responsesDir, "response-20250101-120000.json"), []byte("{}"), 0644); err != nil {
+		t.Fatalf("failed to write response file: %v", err)
+	}
+
+	// Run-location history for the same file id
+	runDir := filepath.Join(app.getAppDir(), "responses", app.sanitizeFileID("requests")+".responses")
+	if err := os.MkdirAll(runDir, 0755); err != nil {
+		t.Fatalf("failed to create run-location dir: %v", err)
+	}
+	if err := app.ClearFileHistory("requests", httpFile); err != nil {
+		t.Fatalf("ClearFileHistory returned error: %v", err)
+	}
+
+	if _, err := os.Stat(responsesDir); !os.IsNotExist(err) {
+		t.Fatalf("expected responses dir to be removed, stat err = %v", err)
+	}
+	if _, err := os.Stat(runDir); !os.IsNotExist(err) {
+		t.Fatalf("expected run-location dir to be removed, stat err = %v", err)
+	}
+
+	// Clearing again (nothing left) must not error.
+	if err := app.ClearFileHistory("requests", httpFile); err != nil {
+		t.Fatalf("ClearFileHistory on missing dirs returned error: %v", err)
+	}
+
+	// Empty identifiers are rejected.
+	if err := app.ClearFileHistory("", ""); err == nil {
+		t.Fatalf("expected error for empty file id and path")
+	}
+}

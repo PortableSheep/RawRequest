@@ -4,8 +4,8 @@
 
 .history-drawer {
   position: fixed;
-  top: 0;
-  bottom: 0;
+  top: 38px;
+  bottom: var(--rr-console-offset, 0px);
   right: 0;
   z-index: 30;
   width: 420px;
@@ -57,7 +57,14 @@
   color: var(--rr-text-tertiary);
 }
 
-.history-drawer__close {
+.history-drawer__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.history-drawer__close,
+.history-drawer__clear {
   width: 24px;
   height: 24px;
 }
@@ -75,6 +82,11 @@
 }
 
 .history-item {
+  display: block;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   border-radius: var(--rr-radius-sm);
   border: 1px solid transparent;
   background: transparent;

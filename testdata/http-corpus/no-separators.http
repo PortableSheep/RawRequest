@@ -1,0 +1,16 @@
+@name one
+GET https://x.test/1
+
+@name two
+@depends one
+POST https://x.test/2
+Content-Type: text/plain
+
+hello
+
+# next
+@name three
+GET https://x.test/3
+
+GET https://x.test/4
+GET https://x.test/ignored

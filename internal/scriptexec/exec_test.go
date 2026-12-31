@@ -1,6 +1,7 @@
 package scriptexec
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -199,5 +200,57 @@ func TestExecute_ResponseIsAvailableInPostScripts(t *testing.T) {
 
 	if count != 0 {
 		t.Fatalf("unexpected error logs: %d", count)
+	}
+}
+
+func results(t *testing.T, script string, deps Dependencies) string {
+	t.Helper()
+	ctx := &sr.ExecutionContext{Request: map[string]interface{}{}, Response: map[string]interface{}{"status": 200}}
+	Execute(script, ctx, "post", deps)
+	var out []string
+	for _, a := range ctx.Assertions {
+		out = append(out, fmt.Sprintf("%v %s", a.Passed, a.Message))
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestAsyncTestsWaitForTheirResult(t *testing.T) {
+	for script, want := range map[string]string{
+		`test('ok', async () => { await null; expect(1).to.equal(1); })`:                   "true ok",
+		`test('bad', async () => { await null; expect(1).to.equal(2); })`:                  "false bad: expected 1 to equal 2",
+		`test('never', () => new Promise(() => {}))`:                                       "false never: the test did not finish",
+		`pm.test('cb', done => { Promise.resolve().then(() => done()); })`:                 "true cb",
+		`pm.test('cb fails', done => { done(new Error('no')); done(); })`:                  "false cb fails: no",
+		`pm.test('cb forgotten', done => {})`:                                              "false cb forgotten: the test did not finish",
+		`test('sync', () => { expect(1).to.equal(1); }); test('two', () => { throw 'x' })`: "true sync\nfalse two: x",
+	} {
+		if got := results(t, script, Dependencies{}); got != want {
+			t.Errorf("%s\n got %q\nwant %q", script, got, want)
+		}
+	}
+}
+
+func TestBase64UsesBytes(t *testing.T) {
+	script := `
+		assert(btoa('é') === '6Q==', 'encode');
+		assert(atob('6Q==') === 'é' && atob('6Q') === 'é' && atob(' 6 Q==\n') === 'é', 'decode');
+		var all = ''; for (var i = 0; i < 256; i++) all += String.fromCharCode(i);
+		assert(atob(btoa(all)) === all, 'round trip');
+		['€', '😀'].forEach(function (s) { try { btoa(s); assert(false, s); } catch (e) { assert(/Latin1/.test(e.message), 'refused'); } });
+		['a', '6Q=', '*'].forEach(function (s) { try { atob(s); assert(false, 'accepted ' + s); } catch (e) {} });`
+	if got := results(t, script, Dependencies{}); strings.Contains(got, "false") || strings.Count(got, "true") != 5 {
+		t.Error(got)
+	}
+}
+
+func TestDelayDoesNotRefillTheTimeBudget(t *testing.T) {
+	started := time.Now()
+	got := results(t, `for (var i = 0; i < 40; i++) { delay(1); var end = Date.now() + 50; while (Date.now() < end) {} }`, Dependencies{Timeout: 200 * time.Millisecond})
+	if !strings.Contains(got, "script stopped after") || time.Since(started) > time.Second {
+		t.Errorf("ran %s: %q", time.Since(started), got)
+	}
+	// Waiting itself stays free.
+	if got := results(t, `delay(300); assert(true, 'done')`, Dependencies{Timeout: 200 * time.Millisecond}); got != "true done" {
+		t.Error(got)
 	}
 }

@@ -1,4 +1,4 @@
-import { Component, computed, effect, ElementRef, HostListener, inject, viewChild } from '@angular/core';
+import { Component, computed, effect, ElementRef, HostListener, inject, untracked, viewChild } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { SecretService } from '../../services/secret.service';
@@ -79,6 +79,8 @@ export class SecretsModalComponent {
     effect(() => {
       const open = this.isOpen();
       if (open && !this.wasOpen) {
+        const draftKey = untracked(() => this.panels.secretDraftKey() ?? '');
+        if (draftKey) this.newKey = draftKey;
         this.targetEnv = '';
         this.targetScope = 'global';
         this.resetConfirmText = '';

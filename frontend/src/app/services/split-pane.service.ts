@@ -3,7 +3,7 @@ import {
   clampSplitWidthToContainerPx,
   computeDragSplitWidthPx,
   computeSplitGridTemplateColumns,
-  DEFAULT_LEFT_PX,
+  defaultLeftPx,
   SPLIT_LAYOUT_BREAKPOINT_PX,
 } from '../utils/split-layout';
 import {
@@ -16,12 +16,13 @@ const EDITOR_SPLIT_WIDTH_KEY = 'rawrequest_editor_pane_width_px';
 @Injectable({ providedIn: 'root' })
 export class SplitPaneService {
   isSplitLayout = false;
-  editorPaneWidthPx = DEFAULT_LEFT_PX;
+  /** Null until the user drags the splitter: both panes share the width. */
+  editorPaneWidthPx: number | null = null;
   splitGridTemplateColumns: string | null = null;
 
   private isDragging = false;
   private dragStartX = 0;
-  private dragStartWidth = 0;
+  private dragStartWidth: number | null = null;
 
   restoreSplitState(): void {
     const n = readSplitWidthPxFromStorage(localStorage, EDITOR_SPLIT_WIDTH_KEY);
@@ -30,15 +31,15 @@ export class SplitPaneService {
     }
   }
 
-  refreshSplitLayoutState(): void {
-    this.isSplitLayout =
-      typeof window !== 'undefined' &&
-      window.innerWidth >= SPLIT_LAYOUT_BREAKPOINT_PX;
+  /** Goes by the panes' own container, because the sidebar takes part of the window. */
+  refreshSplitLayoutState(container?: HTMLElement): void {
+    const width = container?.getBoundingClientRect().width ?? window.innerWidth;
+    this.isSplitLayout = width >= SPLIT_LAYOUT_BREAKPOINT_PX;
     this.splitGridTemplateColumns = this.computeGridTemplate();
   }
 
-  onWindowResize(container: HTMLElement | undefined): void {
-    this.refreshSplitLayoutState();
+  onContainerResize(container: HTMLElement | undefined): void {
+    this.refreshSplitLayoutState(container);
     this.clampSplitWidthToContainer(container);
   }
 
@@ -49,6 +50,7 @@ export class SplitPaneService {
     if (!container) return false;
 
     const rect = container.getBoundingClientRect();
+    this.dragStartWidth ??= defaultLeftPx(rect.width);
     const dx = event.clientX - this.dragStartX;
     this.editorPaneWidthPx = computeDragSplitWidthPx(
       rect.width,
@@ -66,6 +68,7 @@ export class SplitPaneService {
     this.isDragging = false;
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
+    if (this.editorPaneWidthPx === null) return;
     writeSplitWidthPxToStorage(
       localStorage,
       EDITOR_SPLIT_WIDTH_KEY,
@@ -82,18 +85,13 @@ export class SplitPaneService {
   }
 
   resetSplit(): void {
-    this.editorPaneWidthPx = DEFAULT_LEFT_PX;
+    this.editorPaneWidthPx = null;
     this.splitGridTemplateColumns = this.computeGridTemplate();
-    writeSplitWidthPxToStorage(
-      localStorage,
-      EDITOR_SPLIT_WIDTH_KEY,
-      this.editorPaneWidthPx,
-    );
+    localStorage.removeItem(EDITOR_SPLIT_WIDTH_KEY);
   }
 
   clampSplitWidthToContainer(container: HTMLElement | undefined): void {
-    if (!this.isSplitLayout) return;
-    if (!container) return;
+    if (!this.isSplitLayout || !container || this.editorPaneWidthPx === null) return;
     const rect = container.getBoundingClientRect();
 
     const clamped = clampSplitWidthToContainerPx(

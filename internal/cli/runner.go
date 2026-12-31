@@ -3,22 +3,15 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
-	"strings"
+	"path/filepath"
 	"time"
 
-	hcl "rawrequest/internal/httpclientlogic"
+	"rawrequest/internal/engine"
 	"rawrequest/internal/mockserver"
-	se "rawrequest/internal/scriptexec"
 	sr "rawrequest/internal/scriptruntime"
-	"rawrequest/internal/secretvaultlogic"
-	tpl "rawrequest/internal/templating"
 )
 
 // SecretResolver can retrieve secret values by environment and key.
@@ -34,40 +27,59 @@ type ScriptLogEntry struct {
 	Message   string `json:"message"`
 }
 
-// Runner executes HTTP requests in CLI mode
+// Runner executes the requests of one .http file. It is the only execution
+// path: the desktop app, CLI and MCP server all use it.
 type Runner struct {
-	httpClient     *http.Client
-	variables      map[string]string
+	stopOnFailure  bool
+	variables      map[string]string // set at run time; see variables.go
+	scriptSet      map[string]bool   // which of variables came from scripts
+	assigned       map[string]bool   // which of scriptSet this run assigned
 	envVars        map[string]string
+	envProfiles    map[string]map[string]string
+	fileVars       map[string]string
+	responseVars   map[string]string
+	usedSecrets    map[string]bool
 	verbose        bool
 	noScripts      bool
 	timeout        time.Duration
+	scriptTimeout  time.Duration
 	version        string
 	secretResolver SecretResolver
 	secretFile     string
+	baseDir        string
 	environment    string
 	logCallback    func(level, source, message string)
+	ctx            context.Context
+	jar            *engine.CookieJar
+	transport      engine.Input
 }
 
-// NewRunner creates a new CLI runner
+// NewRunner creates a runner for opts.File. Call LoadFile to add the file's
+// own variables.
 func NewRunner(opts *Options, version string) *Runner {
-	return &Runner{
-		httpClient: &http.Client{
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{
-					InsecureSkipVerify: false,
-				},
-			},
-		},
-		variables:   opts.Variables,
-		envVars:     make(map[string]string),
-		verbose:     opts.Verbose,
-		noScripts:   opts.NoScripts,
-		timeout:     time.Duration(opts.Timeout) * time.Second,
-		version:     version,
-		environment: opts.Environment,
-		secretFile:  opts.File,
+	r := &Runner{
+		variables:    map[string]string{},
+		scriptSet:    map[string]bool{},
+		assigned:     map[string]bool{},
+		envVars:      map[string]string{},
+		responseVars: map[string]string{},
+		usedSecrets:  map[string]bool{},
+		verbose:      opts.Verbose,
+		noScripts:    opts.NoScripts,
+		timeout:      time.Duration(opts.Timeout) * time.Second,
+		version:      version,
+		environment:  opts.Environment,
+		secretFile:   opts.File,
+		ctx:          context.Background(),
+		jar:          engine.NewCookieJar(),
 	}
+	if opts.File != "" {
+		r.baseDir = filepath.Dir(opts.File)
+	}
+	for k, v := range opts.Variables {
+		r.variables[k] = v
+	}
+	return r
 }
 
 // ResponseResult holds the result of an HTTP request
@@ -83,11 +95,17 @@ type ResponseResult struct {
 	Timing       TimingInfo           `json:"timing"`
 	Size         int64                `json:"size"`
 	Error        string               `json:"error,omitempty"`
+	Cancelled    bool                 `json:"cancelled,omitempty"`
+	Skipped      bool                 `json:"skipped,omitempty"`
+	Warnings     []string             `json:"warnings,omitempty"`
+	Redirects    []engine.Redirect    `json:"redirects,omitempty"`
+	Request      *SentRequest         `json:"request,omitempty"`
 	ScriptLogs   []ScriptLogEntry     `json:"scriptLogs,omitempty"`
 	Assertions   []sr.AssertionResult `json:"assertions,omitempty"`
 	IsBinary     bool                 `json:"isBinary,omitempty"`
 	ContentType  string               `json:"contentType,omitempty"`
 	rawBody      []byte               // raw bytes for binary responses (not serialised)
+	report       *ResponseResult      // redacted copy for shared reports
 }
 
 // TimingInfo contains request timing breakdown
@@ -102,6 +120,10 @@ type TimingInfo struct {
 
 // Run executes the CLI command
 func Run(opts *Options, version string) int {
+	if opts.ShowHelp {
+		fmt.Fprintln(os.Stderr, "Run 'rawrequest help' for usage.")
+		return 2
+	}
 	switch opts.Command {
 	case CommandVersion:
 		PrintVersion(version)
@@ -109,6 +131,11 @@ func Run(opts *Options, version string) int {
 	case CommandHelp:
 		PrintHelp(version)
 		return 0
+	case CommandUnknown:
+		fmt.Fprintf(os.Stderr, "Error: unknown command %q. Run 'rawrequest help' for usage.\n", opts.UnknownCommand)
+		return 2
+	case CommandImport:
+		return runImport(opts)
 	case CommandList:
 		return runList(opts)
 	case CommandEnvs:
@@ -159,6 +186,9 @@ func RunMockServer(opts *Options) int {
 		return 1
 	}
 
+	if opts.MockHost != "" {
+		mockserver.BindHost = opts.MockHost
+	}
 	if err := mockserver.StartMockServer(opts.File, opts.MockPort, opts.MockDB, mockReqs); err != nil {
 		fmt.Fprintf(os.Stderr, "Error starting mock server: %v\n", err)
 		return 1
@@ -223,313 +253,13 @@ func runEnvs(opts *Options) int {
 	return 0
 }
 
-func runRequests(opts *Options, version string) int {
-	content, err := os.ReadFile(opts.File)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error reading file: %s\n", err)
-		return 1
-	}
+// RawBody returns the response bytes as received.
+func (r ResponseResult) RawBody() []byte { return r.rawBody }
 
-	parsed := ParseHttpFile(string(content))
-	runner := NewRunner(opts, version)
-	if opts.SecretResolver != nil {
-		runner.SetSecretResolver(opts.SecretResolver)
-	}
-
-	// Wire up script log output for CLI
-	runner.SetLogCallback(func(level, source, message string) {
-		fmt.Fprintf(os.Stderr, "[%s] [%s] %s\n", source, level, message)
-	})
-
-	// Load global variables from file
-	for k, v := range parsed.Variables {
-		if _, exists := runner.variables[k]; !exists {
-			runner.variables[k] = v
-		}
-	}
-
-	// Load environment variables
-	if envVars, ok := parsed.Environments[opts.Environment]; ok {
-		runner.envVars = envVars
-	} else if opts.Environment != "default" {
-		fmt.Fprintf(os.Stderr, "Warning: environment '%s' not found, using default\n", opts.Environment)
-	}
-
-	// Find requests to execute
-	requests := parsed.FindRequestsByName(opts.RequestNames)
-	if len(requests) == 0 {
-		if len(opts.RequestNames) > 0 {
-			fmt.Fprintf(os.Stderr, "No requests found matching: %s\n", strings.Join(opts.RequestNames, ", "))
-			return 1
-		}
-		fmt.Fprintf(os.Stderr, "No requests found in file\n")
-		return 1
-	}
-
-	// Execute requests: resolve @depends ordering and share a positional
-	// response store across the whole run (see RunSelected) so requests
-	// selected together — whether via explicit names or via a dependency
-	// pulled in transitively — see prior responses through
-	// {{requestN.response...}}, matching the Desktop app's chain execution.
-	results, err := RunSelected(parsed, runner, opts.RequestNames)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
-		return 1
-	}
-
-	hasError := false
-	for _, result := range results {
-		if result.Error != "" || result.Status >= 400 || result.FailedAssertions() > 0 {
-			hasError = true
-		}
-	}
-
-	// Output results
-	outputResults(results, opts.Output)
-
-	if hasError {
-		return 1
-	}
-	return 0
-}
-
-// ExecuteRequest performs a single HTTP request. It is equivalent to
-// ExecuteRequestWithResponses with a nil response store, i.e. no
-// {{requestN.response...}} placeholders are resolved (there is no chain
-// context to resolve them against).
-func (r *Runner) ExecuteRequest(req Request) ResponseResult {
-	return r.executeRequest(req, nil)
-}
-
-// ExecuteRequestWithResponses executes req like ExecuteRequest, but also
-// resolves {{requestN.response...}} placeholders in the URL, headers, and
-// body against responseStore before sending the request — the same
-// positional response-store convention requestchain.Execute and
-// templating.Resolve use for the Desktop app's request chains (see
-// templating.ResolveResponseReferences). Callers running multi-request
-// chains (see RunSelected) populate responseStore with each prior request's
-// result before invoking the next.
-func (r *Runner) ExecuteRequestWithResponses(req Request, responseStore map[string]map[string]interface{}) ResponseResult {
-	return r.executeRequest(req, responseStore)
-}
-
-func (r *Runner) executeRequest(req Request, responseStore map[string]map[string]interface{}) ResponseResult {
-	result := ResponseResult{
-		RequestName: req.Name,
-		Method:      req.Method,
-		Headers:     make(map[string]string),
-	}
-
-	// Collect script logs during execution
-	var scriptLogs []ScriptLogEntry
-	appendLog := func(level, source, message string) {
-		message = strings.TrimSpace(message)
-		if message == "" {
-			return
-		}
-		entry := ScriptLogEntry{
-			Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
-			Level:     strings.ToLower(level),
-			Source:    source,
-			Message:   message,
-		}
-		scriptLogs = append(scriptLogs, entry)
-		if r.logCallback != nil {
-			r.logCallback(level, source, message)
-		}
-	}
-
-	// Resolve variables in URL
-	url := r.resolveVariablesWithStore(req.URL, responseStore)
-	result.URL = url
-
-	// Resolve variables in headers
-	headers := make(map[string]string)
-	for k, v := range req.Headers {
-		headers[k] = r.resolveVariablesWithStore(v, responseStore)
-	}
-
-	// Resolve variables in body
-	body := r.resolveVariablesWithStore(req.Body, responseStore)
-
-	// Execute pre-script
-	var scriptCtx *sr.ExecutionContext
-	if !r.noScripts && req.PreScript != "" {
-		cleaned := cleanScript(req.PreScript)
-		if cleaned != "" {
-			scriptCtx = &sr.ExecutionContext{
-				Request: map[string]interface{}{
-					"method":  req.Method,
-					"url":     url,
-					"headers": headers,
-					"body":    body,
-					"name":    req.Name,
-				},
-				Variables: r.variablesSnapshot(),
-			}
-			se.Execute(cleaned, scriptCtx, "pre", se.Dependencies{
-				VariablesSnapshot: r.variablesSnapshot,
-				GetVar:            r.getVariable,
-				SetVar:            r.SetVariable,
-				AppendLog:         appendLog,
-			})
-			// Apply any request modifications from the pre-script
-			if v, ok := scriptCtx.Request["url"].(string); ok {
-				url = v
-				result.URL = url
-			}
-			if v, ok := scriptCtx.Request["body"].(string); ok {
-				body = v
-			}
-			if v, ok := scriptCtx.Request["method"].(string); ok {
-				result.Method = v
-				req.Method = v
-			}
-			if h := extractStringHeaders(scriptCtx.Request["headers"]); h != nil {
-				headers = h
-			}
-		}
-	}
-
-	if r.verbose {
-		fmt.Fprintf(os.Stderr, "==> %s %s\n", req.Method, url)
-		for k, v := range headers {
-			fmt.Fprintf(os.Stderr, "    %s: %s\n", k, v)
-		}
-		if body != "" {
-			fmt.Fprintf(os.Stderr, "    Body: %s\n", truncate(body, 100))
-		}
-	}
-
-	// Create request
-	ctx := context.Background()
-	timeout := r.timeout
-	if req.Timeout > 0 {
-		timeout = time.Duration(req.Timeout) * time.Millisecond
-	}
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
-
-	var reqBody io.Reader
-	if body != "" {
-		reqBody = strings.NewReader(body)
-	}
-
-	execResult, err := hcl.Execute(hcl.ExecuteInput{
-		Context:               ctx,
-		Method:                req.Method,
-		URL:                   url,
-		Headers:               headers,
-		Body:                  reqBody,
-		RawBody:               body,
-		DefaultUserAgent:      fmt.Sprintf("RawRequest/%s", r.version),
-		SetDefaultContentType: true,
-		Client:                r.httpClient,
-	})
-	if err != nil {
-		var execErr *hcl.ExecuteError
-		if errors.As(err, &execErr) {
-			switch execErr.Stage {
-			case hcl.StageCreateRequest:
-				result.Error = fmt.Sprintf("Error creating request: %s", execErr)
-				result.ScriptLogs = scriptLogs
-				result.Assertions = assertionsOf(scriptCtx)
-				return result
-			case hcl.StageReadBody:
-				result.Error = fmt.Sprintf("Error reading response: %s", execErr)
-				result.ScriptLogs = scriptLogs
-				result.Assertions = assertionsOf(scriptCtx)
-				return result
-			default:
-				result.Error = fmt.Sprintf("Request failed: %s", execErr)
-				result.ScriptLogs = scriptLogs
-				result.Assertions = assertionsOf(scriptCtx)
-				return result
-			}
-		}
-		result.Error = fmt.Sprintf("Request failed: %s", err)
-		result.ScriptLogs = scriptLogs
-		result.Assertions = assertionsOf(scriptCtx)
-		return result
-	}
-
-	result.Status = execResult.StatusCode
-	result.StatusText = execResult.StatusText
-	result.ResponseTime = execResult.Timing.Total
-	result.Timing = TimingInfo{
-		DNSLookup:       execResult.Timing.DNSLookup,
-		TCPConnect:      execResult.Timing.TCPConnect,
-		TLSHandshake:    execResult.Timing.TLSHandshake,
-		TimeToFirstByte: execResult.Timing.TimeToFirstByte,
-		ContentTransfer: execResult.Timing.ContentTransfer,
-		Total:           execResult.Timing.Total,
-	}
-	result.Size = execResult.Size
-	result.Headers = execResult.ResponseHeaders
-
-	// Detect binary content type
-	respContentType := execResult.ResponseHeaders["content-type"]
-	if hcl.IsBinaryContentType(respContentType) {
-		result.IsBinary = true
-		result.ContentType = respContentType
-		result.rawBody = execResult.Body
-		result.Body = fmt.Sprintf("[Binary response: %s, %d bytes]", respContentType, execResult.Size)
-	} else {
-		result.Body = string(execResult.Body)
-	}
-
-	// Execute post-script
-	if !r.noScripts && req.PostScript != "" {
-		cleaned := cleanScript(req.PostScript)
-		if cleaned != "" {
-			responseData := map[string]interface{}{
-				"status":       execResult.StatusCode,
-				"statusText":   execResult.StatusText,
-				"headers":      execResult.ResponseHeaders,
-				"body":         string(execResult.Body),
-				"text":         string(execResult.Body),
-				"responseTime": execResult.Timing.Total,
-				"size":         execResult.Size,
-			}
-			var jsonData interface{}
-			if json.Unmarshal(execResult.Body, &jsonData) == nil {
-				responseData["json"] = jsonData
-			}
-			if scriptCtx == nil {
-				scriptCtx = &sr.ExecutionContext{
-					Request: map[string]interface{}{
-						"method":  req.Method,
-						"url":     url,
-						"headers": headers,
-						"body":    body,
-						"name":    req.Name,
-					},
-				}
-			}
-			scriptCtx.Response = responseData
-			scriptCtx.Variables = r.variablesSnapshot()
-			se.Execute(cleaned, scriptCtx, "post", se.Dependencies{
-				VariablesSnapshot: r.variablesSnapshot,
-				GetVar:            r.getVariable,
-				SetVar:            r.SetVariable,
-				AppendLog:         appendLog,
-			})
-		}
-	}
-
-	result.ScriptLogs = scriptLogs
-	result.Assertions = assertionsOf(scriptCtx)
-	return result
-}
-
-func assertionsOf(ctx *sr.ExecutionContext) []sr.AssertionResult {
-	if ctx == nil || len(ctx.Assertions) == 0 {
-		return nil
-	}
-	return ctx.Assertions
+// Failed reports whether the step should fail a run: it errored, returned an
+// HTTP error status, or had a failing assertion.
+func (r ResponseResult) Failed() bool {
+	return r.Error != "" || r.Status >= 400 || r.FailedAssertions() > 0
 }
 
 // FailedAssertions returns how many script assertions did not pass.
@@ -543,126 +273,9 @@ func (r ResponseResult) FailedAssertions() int {
 	return failed
 }
 
-func (r *Runner) resolveVariables(input string) string {
-	return r.resolveVariablesWithStore(input, nil)
-}
-
-// resolveVariablesWithStore resolves the same placeholders resolveVariables
-// does (secrets, CLI/global variables, environment-profile variables,
-// system environment variables), plus — when responseStore is non-nil —
-// {{requestN.response...}} placeholders referencing prior requests in the
-// current chain (see templating.ResolveResponseReferences). This runs as
-// its own pass before the rest of resolution, matching the "secrets, then
-// variables, then env, then system env" sequential-pass shape this function
-// already had; a nil/empty store is a no-op so ExecuteRequest's behavior is
-// unchanged.
-func (r *Runner) resolveVariablesWithStore(input string, responseStore map[string]map[string]interface{}) string {
-	result := tpl.ResolveResponseReferences(input, responseStore)
-
-	// Replace secrets: {{secret:KEY}}
-	result = tpl.ResolveSecrets(result, r.lookupSecret)
-
-	// Replace variables from CLI args and file
-	for k, v := range r.variables {
-		result = strings.ReplaceAll(result, "{{"+k+"}}", v)
-	}
-
-	// Replace environment variables
-	for k, v := range r.envVars {
-		result = strings.ReplaceAll(result, "{{"+k+"}}", v)
-	}
-
-	// Replace system environment variables
-	result = tpl.ResolveSystemEnviron(result, os.Environ())
-
-	return result
-}
-
-// lookupSecret adapts the runner's secretResolver + active environment into
-// the shared templating.SecretLookup signature used by tpl.ResolveSecrets.
-// Lookup order: secrets scoped to the running .http file (active env, then
-// file default), then the active environment, then "default".
-func (r *Runner) lookupSecret(key string) (string, bool) {
-	if r.secretResolver == nil {
-		return "", false
-	}
-	env := r.environment
-	if env == "" {
-		env = "default"
-	}
-	var (
-		val string
-		err error
-	)
-	for _, bucket := range secretvaultlogic.SecretLookupChain(r.secretFile, env) {
-		val, err = r.secretResolver.GetSecret(bucket, key)
-		if err == nil {
-			break
-		}
-	}
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: secret '%s' not found: %s\n", key, err)
-		return "", false
-	}
-	return val, true
-}
-
 // SetSecretResolver sets the secret resolver for {{secret:KEY}} placeholders.
 func (r *Runner) SetSecretResolver(sr SecretResolver) {
 	r.secretResolver = sr
-}
-
-// SetEnvironment sets the active environment name.
-func (r *Runner) SetEnvironment(env string) {
-	r.environment = env
-}
-
-// SetEnvVars replaces the runner's active-environment-profile variables
-// (e.g. loaded from an .http file's @env.<profile>.<key> declarations).
-// These are consulted for bare {{key}} placeholders after CLI/global
-// variables, matching the precedence used by runRequests. Callers that
-// build a Runner directly (e.g. the MCP server) must use this instead of
-// SetVariable for environment-profile values, so that file/session
-// variables retain priority over the same-named environment profile key —
-// keeping precedence consistent across CLI and MCP.
-func (r *Runner) SetEnvVars(vars map[string]string) {
-	r.envVars = vars
-}
-
-// SetVariable sets a runtime variable.
-func (r *Runner) SetVariable(key, value string) {
-	r.variables[key] = value
-}
-
-func (r *Runner) variablesSnapshot() map[string]string {
-	snap := make(map[string]string, len(r.variables)+len(r.envVars))
-	for k, v := range r.envVars {
-		snap[k] = v
-	}
-	for k, v := range r.variables {
-		snap[k] = v
-	}
-	return snap
-}
-
-func (r *Runner) getVariable(key string) (string, bool) {
-	if v, ok := r.variables[key]; ok {
-		return v, true
-	}
-	if v, ok := r.envVars[key]; ok {
-		return v, true
-	}
-	return "", false
-}
-
-// GetVariables returns the current runner variables.
-func (r *Runner) GetVariables() map[string]string {
-	return r.variables
-}
-
-// ResolveForTest exposes resolveVariables for testing.
-func (r *Runner) ResolveForTest(input string) string {
-	return r.resolveVariables(input)
 }
 
 // SetLogCallback sets the callback for script log output.
@@ -670,57 +283,15 @@ func (r *Runner) SetLogCallback(fn func(level, source, message string)) {
 	r.logCallback = fn
 }
 
-// cleanScript strips script block markers (< { ... } or > { ... }).
-func cleanScript(script string) string {
-	lines := strings.Split(script, "\n")
-	lines = trimScriptEdges(lines)
-	if len(lines) == 0 {
-		return ""
-	}
-	if first := strings.TrimSpace(lines[0]); strings.HasPrefix(first, "<") || strings.HasPrefix(first, ">") {
-		lines = lines[1:]
-	}
-	lines = trimScriptEdges(lines)
-	if len(lines) == 0 {
-		return ""
-	}
-	if strings.TrimSpace(lines[len(lines)-1]) == "}" {
-		lines = lines[:len(lines)-1]
-	}
-	lines = trimScriptEdges(lines)
-	if len(lines) == 0 {
-		return ""
-	}
-	return strings.Join(lines, "\n")
-}
+// SetContext makes requests and scripts stop when ctx is cancelled.
+func (r *Runner) SetContext(ctx context.Context) { r.ctx = ctx }
 
-func trimScriptEdges(lines []string) []string {
-	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
-		lines = lines[1:]
-	}
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
-	}
-	return lines
-}
+// SetJar shares a cookie jar between runners.
+func (r *Runner) SetJar(jar *engine.CookieJar) { r.jar = jar }
 
-// extractStringHeaders converts headers from a script context (which may be
-// map[string]interface{} or map[string]string) back into map[string]string.
-func extractStringHeaders(v interface{}) map[string]string {
-	switch h := v.(type) {
-	case map[string]string:
-		return h
-	case map[string]interface{}:
-		out := make(map[string]string, len(h))
-		for k, val := range h {
-			if s, ok := val.(string); ok {
-				out[k] = s
-			}
-		}
-		return out
-	}
-	return nil
-}
+// SetTransport installs host-specific hooks (URL checks, live streams, body
+// progress, browser logins, Options.ReadFile). Per-request fields are ignored.
+func (r *Runner) SetTransport(in engine.Input) { r.transport = in }
 
 // outputResults prints results in the requested format. For OutputJSON, the
 // shape is conditional: a single result (the common case — one request with

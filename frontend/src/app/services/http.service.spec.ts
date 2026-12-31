@@ -1,24 +1,21 @@
 import { Injector, inject, runInInjectionContext } from '@angular/core';
 import { BACKEND_CLIENT, BackendClientContract } from './backend-client.contract';
 import { ScriptConsoleService } from './script-console.service';
-import { SecretService } from './secret.service';
 import { EventTransportService } from './event-transport.service';
 import { HttpService, DownloadProgress } from './http.service';
-import type { Request, ResponseData, HistoryItem, LoadTestResults, FileTab } from '../models/http.models';
+import type { HistoryItem, LoadTestResults, FileTab } from '../models/http.models';
 
 // ── Mocks ──────────────────────────────────────────────────────
 
 function createBackendMock(): vi.Mocked<BackendClientContract> {
   return {
-    sendRequest: vi.fn().mockResolvedValue(''),
-    sendRequestWithID: vi.fn().mockResolvedValue(''),
-    sendRequestWithTimeout: vi.fn().mockResolvedValue(''),
-    executeRequests: vi.fn().mockResolvedValue(''),
-    executeRequestsWithID: vi.fn().mockResolvedValue(''),
+    run: vi.fn().mockResolvedValue({ steps: [], session: {} }),
     cancelRequest: vi.fn().mockResolvedValue(undefined),
     startLoadTest: vi.fn().mockResolvedValue(undefined),
-    setVariable: vi.fn().mockResolvedValue(undefined),
-    getVariable: vi.fn().mockResolvedValue(''),
+    sendSessionMessage: vi.fn().mockResolvedValue(undefined),
+    listCookies: vi.fn().mockResolvedValue([]),
+    clearSession: vi.fn().mockResolvedValue(undefined),
+    clearFileHistory: vi.fn().mockResolvedValue(undefined),
     loadFileHistoryFromDir: vi.fn().mockResolvedValue('[]'),
     loadFileHistoryFromRunLocation: vi.fn().mockResolvedValue('[]'),
     saveResponseFile: vi.fn().mockResolvedValue(''),
@@ -46,12 +43,6 @@ function createScriptConsoleMock(): vi.Mocked<Pick<ScriptConsoleService, 'init' 
   };
 }
 
-function createSecretServiceMock(): vi.Mocked<Pick<SecretService, 'replaceSecrets'>> {
-  return {
-    replaceSecrets: vi.fn().mockImplementation((input: string) => Promise.resolve(input)),
-  };
-}
-
 function createEventTransportMock(): { mock: vi.Mocked<Pick<EventTransportService, 'on'>>; triggerEvent: (event: string, data: any) => void } {
   const listeners = new Map<string, Set<(data: any) => void>>();
   const mock: vi.Mocked<Pick<EventTransportService, 'on'>> = {
@@ -74,7 +65,6 @@ function createEventTransportMock(): { mock: vi.Mocked<Pick<EventTransportServic
 function createService() {
   const backendMock = createBackendMock();
   const scriptConsoleMock = createScriptConsoleMock();
-  const secretServiceMock = createSecretServiceMock();
   const { mock: eventTransportMock, triggerEvent } = createEventTransportMock();
 
   const injector = Injector.create({
@@ -82,26 +72,12 @@ function createService() {
       HttpService,
       { provide: BACKEND_CLIENT, useValue: backendMock },
       { provide: ScriptConsoleService, useValue: scriptConsoleMock },
-      { provide: SecretService, useValue: secretServiceMock },
       { provide: EventTransportService, useValue: eventTransportMock },
     ],
   });
 
   const service = runInInjectionContext(injector, () => inject(HttpService));
-  return { service, backendMock, scriptConsoleMock, secretServiceMock, eventTransportMock, triggerEvent };
-}
-
-function makeRequest(overrides: Partial<Request> = {}): Request {
-  return {
-    method: 'GET',
-    url: 'https://example.com',
-    headers: {},
-    ...overrides,
-  };
-}
-
-function makeGoResponse(status = 200, statusText = 'OK', body = '{"ok":true}'): string {
-  return `Status: ${status} ${statusText}\nHeaders: ${JSON.stringify({ headers: { 'Content-Type': 'application/json' } })}\nBody: ${body}`;
+  return { service, backendMock, scriptConsoleMock, eventTransportMock, triggerEvent };
 }
 
 // ── Tests ──────────────────────────────────────────────────────
@@ -128,221 +104,44 @@ describe('HttpService', () => {
     });
   });
 
-  // ── sendRequest ──────────────────────────────────────────────
+  describe('running requests', () => {
+    const payload = { id: 'r', fileId: 'f', filePath: '/a.http', environment: 'dev', variables: {}, environments: {}, session: {}, requests: [], index: 0, live: false };
 
-  describe('sendRequest', () => {
-    it('should delegate to the backend and return parsed response data', async () => {
+    it('passes runs, messages and session calls to the service', async () => {
       const { service, backendMock } = createService();
-      backendMock.sendRequest.mockResolvedValue(makeGoResponse());
-
-      const result = await service.sendRequest(makeRequest());
-
-      expect(backendMock.sendRequest).toHaveBeenCalled();
-      expect(result.status).toBe(200);
-      expect(result.statusText).toBe('OK');
-      expect(result.processedUrl).toBe('https://example.com');
-      expect(result.requestPreview).toBeDefined();
-      expect(result.requestPreview.method).toBe('GET');
+      await service.run(payload);
+      expect(backendMock.run).toHaveBeenCalledWith(payload);
+      await service.sendMessage('r', 'hello');
+      expect(backendMock.sendSessionMessage).toHaveBeenCalledWith('r', 'hello');
+      await service.clearSession({ id: 'f' });
+      expect(backendMock.clearSession).toHaveBeenCalledWith('f', '');
     });
 
-    it('should use sendRequestWithID when requestId is provided', async () => {
-      const { service, backendMock } = createService();
-      backendMock.sendRequestWithID.mockResolvedValue(makeGoResponse());
-
-      await service.sendRequest(makeRequest(), {}, 'req-1');
-
-      expect(backendMock.sendRequestWithID).toHaveBeenCalledWith(
-        'req-1',
-        'GET',
-        'https://example.com',
-        expect.any(String),
-        ''
-      );
+    it('runs load tests through events', async () => {
+      const { service, backendMock, triggerEvent } = createService();
+      const run = service.executeLoadTest(payload, { users: 2 });
+      expect(backendMock.startLoadTest).toHaveBeenCalledWith({ ...payload, loadConfigJson: '{"users":2}' });
+      triggerEvent('loadtest:done', { requestId: 'r', results: { totalRequests: 1 } });
+      expect((await run).totalRequests).toBe(1);
     });
 
-    it('should use sendRequestWithTimeout when request has a timeout option', async () => {
+    it('cancels by id and reports failures', async () => {
       const { service, backendMock } = createService();
-      backendMock.sendRequestWithTimeout.mockResolvedValue(makeGoResponse());
-
-      await service.sendRequest(
-        makeRequest({ options: { timeout: 5000 } }),
-        {},
-        'req-1'
-      );
-
-      expect(backendMock.sendRequestWithTimeout).toHaveBeenCalledWith(
-        'req-1',
-        'GET',
-        'https://example.com',
-        expect.any(String),
-        '',
-        5000
-      );
-    });
-
-    it('should throw a cancellation error when response is __CANCELLED__', async () => {
-      const { service, backendMock } = createService();
-      backendMock.sendRequest.mockResolvedValue('__CANCELLED__');
-
-      await expect(service.sendRequest(makeRequest())).rejects.toMatchObject({
-        cancelled: true,
-      });
-    });
-
-    it('should return an error response when the backend throws', async () => {
-      const { service, backendMock } = createService();
-      backendMock.sendRequest.mockRejectedValue(new Error('Network failure'));
-
-      await expect(service.sendRequest(makeRequest())).rejects.toMatchObject({
-        status: 0,
-        body: 'Network failure',
-      });
-    });
-
-    it('should parse a Go error response string', async () => {
-      const { service, backendMock } = createService();
-      backendMock.sendRequest.mockResolvedValue('Error: connection refused');
-
-      const result = await service.sendRequest(makeRequest());
-
-      expect(result.status).toBe(0);
-      expect(result.statusText).toBe('Request Error');
-      expect(result.body).toContain('connection refused');
-    });
-  });
-
-  // ── executeChain ─────────────────────────────────────────────
-
-  describe('executeChain', () => {
-    it('should call executeRequests on the backend', async () => {
-      const { service, backendMock } = createService();
-      const goResp = makeGoResponse(200, 'OK', '{"result":true}');
-      backendMock.executeRequests.mockResolvedValue(goResp);
-
-      const result = await service.executeChain([makeRequest({ name: 'r1' })]);
-
-      expect(backendMock.executeRequests).toHaveBeenCalled();
-      expect(result.responses).toBeDefined();
-      expect(result.requestPreviews).toBeDefined();
-    });
-
-    it('should use executeRequestsWithID when requestId is provided', async () => {
-      const { service, backendMock } = createService();
-      backendMock.executeRequestsWithID.mockResolvedValue(makeGoResponse());
-
-      await service.executeChain([makeRequest({ name: 'r1' })], {}, 'chain-1');
-
-      expect(backendMock.executeRequestsWithID).toHaveBeenCalledWith('chain-1', expect.any(Array));
-    });
-
-    it('should throw a cancellation error when chain response is __CANCELLED__', async () => {
-      const { service, backendMock } = createService();
-      backendMock.executeRequests.mockResolvedValue('__CANCELLED__');
-
-      await expect(
-        service.executeChain([makeRequest({ name: 'r1' })])
-      ).rejects.toMatchObject({ cancelled: true });
-    });
-
-    it('should throw a chain execution error response when backend fails', async () => {
-      const { service, backendMock } = createService();
-      backendMock.executeRequests.mockRejectedValue(new Error('chain broke'));
-
-      await expect(
-        service.executeChain([makeRequest({ name: 'r1' })])
-      ).rejects.toMatchObject({
-        status: 0,
-        statusText: 'Chain Execution Error',
-      });
-    });
-  });
-
-  // ── cancelRequest ────────────────────────────────────────────
-
-  describe('cancelRequest', () => {
-    it('should call backend.cancelRequest with the request ID', async () => {
-      const { service, backendMock } = createService();
-
-      await service.cancelRequest('req-42');
-
-      expect(backendMock.cancelRequest).toHaveBeenCalledWith('req-42');
-    });
-
-    it('should not call backend when requestId is empty', async () => {
-      const { service, backendMock } = createService();
-
       await service.cancelRequest('');
-
       expect(backendMock.cancelRequest).not.toHaveBeenCalled();
+      backendMock.cancelRequest.mockRejectedValue(new Error('gone'));
+      await expect(service.cancelRequest('r')).rejects.toThrow('gone');
     });
 
-    it('should propagate backend errors', async () => {
-      const { service, backendMock } = createService();
-      backendMock.cancelRequest.mockRejectedValue(new Error('cancel failed'));
-
-      await expect(service.cancelRequest('req-1')).rejects.toThrow('cancel failed');
-    });
-  });
-
-  // ── cancelLoadTest ───────────────────────────────────────────
-
-  describe('cancelLoadTest', () => {
-    it('should call backend.cancelRequest and swallow errors', () => {
-      const { service, backendMock } = createService();
-      backendMock.cancelRequest.mockRejectedValue(new Error('oops'));
-
-      // Should not throw
-      expect(() => service.cancelLoadTest('lt-1')).not.toThrow();
-      expect(backendMock.cancelRequest).toHaveBeenCalledWith('lt-1');
+    it('publishes stream messages', () => {
+      const { service, triggerEvent } = createService();
+      const seen: unknown[] = [];
+      service.stream$.subscribe((m) => seen.push(m));
+      triggerEvent('request:stream', { requestId: 'r', kind: 'in', data: 'x', time: '' });
+      triggerEvent('request:stream', null);
+      expect(seen).toHaveLength(1);
     });
   });
-
-  // ── executeLoadTest ──────────────────────────────────────────
-
-  describe('executeLoadTest', () => {
-    it('should throw when requestId is not provided', async () => {
-      const { service } = createService();
-
-      await expect(
-        service.executeLoadTest(makeRequest(), {}, 'dev', undefined)
-      ).rejects.toThrow('Load testing requires a requestId');
-    });
-
-    it('should call backend.startLoadTest with hydrated values', async () => {
-      const { service, backendMock, eventTransportMock } = createService();
-
-      // The load-test helper registers event listeners for 'loadtest:done',
-      // 'loadtest:progress', and 'loadtest:error'. We simulate 'loadtest:done'.
-      eventTransportMock.on.mockImplementation((event: string, callback: any) => {
-        if (event === 'loadtest:done') {
-          setTimeout(() => callback({
-            requestId: 'lt-1',
-            results: {
-              totalRequests: 10,
-              successfulRequests: 10,
-              failedRequests: 0,
-              responseTimes: [100],
-              errors: [],
-              startTime: Date.now(),
-              endTime: Date.now() + 1000,
-            },
-          }), 0);
-        }
-        return () => {};
-      });
-
-      const req = makeRequest({
-        loadTest: { duration: '5s', users: 2 },
-      });
-
-      const result = await service.executeLoadTest(req, {}, 'dev', 'lt-1');
-
-      expect(result).toBeDefined();
-      expect(result.totalRequests).toBe(10);
-    });
-  });
-
-  // ── calculateLoadTestMetrics ─────────────────────────────────
 
   describe('calculateLoadTestMetrics', () => {
     it('should compute metrics from load test results', () => {
@@ -559,45 +358,6 @@ describe('HttpService', () => {
       triggerEvent('request:download-progress', undefined);
 
       expect(events).toHaveLength(0);
-    });
-  });
-
-  // ── Variable / secret hydration (integration through sendRequest) ──
-
-  describe('variable and secret hydration', () => {
-    it('should hydrate variables in URL and headers via sendRequest', async () => {
-      const { service, backendMock, secretServiceMock } = createService();
-      secretServiceMock.replaceSecrets.mockImplementation((input: string) => Promise.resolve(input));
-      backendMock.sendRequest.mockResolvedValue(makeGoResponse());
-
-      const req = makeRequest({
-        url: 'https://{{host}}/api',
-        headers: { Authorization: 'Bearer {{token}}' },
-      });
-
-      const result = await service.sendRequest(req, { host: 'api.test', token: 'abc123' });
-
-      expect(result.processedUrl).toBe('https://api.test/api');
-      expect(result.requestPreview.headers['Authorization']).toBe('Bearer abc123');
-    });
-
-    it('should hydrate secrets via SecretService through sendRequest', async () => {
-      const { service, backendMock, secretServiceMock } = createService();
-      secretServiceMock.replaceSecrets.mockImplementation((input: string) =>
-        Promise.resolve(input.replace('{{secret:api_key}}', 'SECRET_VAL'))
-      );
-      backendMock.sendRequest.mockResolvedValue(makeGoResponse());
-
-      const req = makeRequest({
-        url: 'https://api.test/data',
-        headers: { 'X-API-Key': '{{secret:api_key}}' },
-      });
-
-      const result = await service.sendRequest(req, {});
-
-      expect(result.requestPreview.headers['X-API-Key']).toBe('••••••••');
-      expect(result.requestPreview.sensitiveHeaderKeys).toEqual(['X-API-Key']);
-      expect(secretServiceMock.replaceSecrets).toHaveBeenCalled();
     });
   });
 });

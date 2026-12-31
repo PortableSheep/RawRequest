@@ -1,32 +1,19 @@
 import { InjectionToken, inject } from '@angular/core';
+import type { CookieInfo } from '../models/http.models';
+import type { RunPayload } from './http/run-payload';
+import type { RunResult } from './http/run-result';
 import { ServiceBackendClientService } from './service-backend-client.service';
 
 export interface BackendClientContract {
-  sendRequest(method: string, url: string, headersJson: string, body: string): Promise<string>;
-  sendRequestWithID(id: string, method: string, url: string, headersJson: string, body: string): Promise<string>;
-  sendRequestWithTimeout(
-    id: string,
-    method: string,
-    url: string,
-    headersJson: string,
-    body: string,
-    timeoutMs: number
-  ): Promise<string>;
-  executeRequests(requests: Array<Record<string, any>>): Promise<string>;
-  executeRequestsWithID(id: string, requests: Array<Record<string, any>>): Promise<string>;
+  run(payload: RunPayload): Promise<RunResult>;
   cancelRequest(requestId: string): Promise<void>;
-  startLoadTest(
-    requestId: string,
-    method: string,
-    url: string,
-    headersJson: string,
-    body: string,
-    loadConfigJson: string
-  ): Promise<void>;
-  setVariable(key: string, value: string): Promise<void>;
-  getVariable(key: string): Promise<string>;
+  startLoadTest(payload: RunPayload & { loadConfigJson: string }): Promise<void>;
+  sendSessionMessage(id: string, message: string): Promise<void>;
+  listCookies(fileId: string, filePath: string): Promise<CookieInfo[]>;
+  clearSession(fileId: string, filePath: string): Promise<void>;
   loadFileHistoryFromDir(fileId: string, dir: string): Promise<string>;
   loadFileHistoryFromRunLocation(fileId: string): Promise<string>;
+  clearFileHistory(fileId: string, httpFilePath: string): Promise<void>;
   saveResponseFile(requestFilePath: string, responseJson: string): Promise<string>;
   saveResponseFileToRunLocation(fileId: string, responseJson: string): Promise<string>;
   getScriptLogs(): Promise<Array<{ timestamp: string; level: string; source: string; message: string }>>;

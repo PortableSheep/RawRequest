@@ -1,5 +1,5 @@
 .virtual-scroll-viewport {
-  height: 320px;
+  height: var(--rr-viewer-height, 320px);
   width: 100%;
   overflow: auto;
   border-radius: var(--rr-radius-sm);
@@ -39,8 +39,19 @@
   white-space: pre;
 }
 
+.response-line--active {
+  background: color-mix(in srgb, var(--rr-primary) 16%, transparent);
+}
+
+.line-content ::ng-deep mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--rr-warning) 45%, transparent);
+  color: inherit;
+}
+
 .response-container {
   position: relative;
+  height: var(--rr-viewer-container-height, auto);
 }
 
 .processing-indicator {

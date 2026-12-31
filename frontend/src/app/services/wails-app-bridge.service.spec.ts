@@ -10,9 +10,9 @@ const mockGetExamplesFile = vi.fn();
 const mockGetMockDemoFile = vi.fn();
 const mockOpenFileDialog = vi.fn();
 const mockReadFileContents = vi.fn();
-const mockOpenImportFileDialog = vi.fn();
+const mockOpenImportFilesDialog = vi.fn();
 const mockOpenImportDirectoryDialog = vi.fn();
-const mockImportFromPath = vi.fn();
+const mockImportPaths = vi.fn();
 const mockSaveFileContents = vi.fn();
 const mockShowSaveDialog = vi.fn();
 const mockMigrateResponsesFromRunLocationToHttpFile = vi.fn();
@@ -38,9 +38,9 @@ vi.mock('@wailsjs/go/app/App', () => ({
   GetMockDemoFile: (...args: any[]) => mockGetMockDemoFile(...args),
   OpenFileDialog: (...args: any[]) => mockOpenFileDialog(...args),
   ReadFileContents: (...args: any[]) => mockReadFileContents(...args),
-  OpenImportFileDialog: (...args: any[]) => mockOpenImportFileDialog(...args),
+  OpenImportFilesDialog: (...args: any[]) => mockOpenImportFilesDialog(...args),
   OpenImportDirectoryDialog: (...args: any[]) => mockOpenImportDirectoryDialog(...args),
-  ImportFromPath: (...args: any[]) => mockImportFromPath(...args),
+  ImportPaths: (...args: any[]) => mockImportPaths(...args),
   SaveFileContents: (...args: any[]) => mockSaveFileContents(...args),
   ShowSaveDialog: (...args: any[]) => mockShowSaveDialog(...args),
   MigrateResponsesFromRunLocationToHttpFile: (...args: any[]) =>
@@ -109,10 +109,10 @@ describe('WailsAppBridgeService', () => {
     expect(result).toBe('GET /a');
   });
 
-  it('delegates openImportFileDialog to OpenImportFileDialog', async () => {
-    mockOpenImportFileDialog.mockResolvedValue('/collection.json');
-    const result = await service.openImportFileDialog();
-    expect(result).toBe('/collection.json');
+  it('delegates openImportFilesDialog to OpenImportFilesDialog', async () => {
+    mockOpenImportFilesDialog.mockResolvedValue(['/collection.json']);
+    const result = await service.openImportFilesDialog();
+    expect(result).toEqual(['/collection.json']);
   });
 
   it('delegates openImportDirectoryDialog to OpenImportDirectoryDialog', async () => {
@@ -121,10 +121,10 @@ describe('WailsAppBridgeService', () => {
     expect(result).toBe('/collection-dir');
   });
 
-  it('delegates importFromPath to ImportFromPath', async () => {
-    mockImportFromPath.mockResolvedValue({ Files: [] });
-    const result = await service.importFromPath('/collection.json');
-    expect(mockImportFromPath).toHaveBeenCalledWith('/collection.json');
+  it('delegates importPaths to ImportPaths', async () => {
+    mockImportPaths.mockResolvedValue({ Files: [] });
+    const result = await service.importPaths(['/collection.json']);
+    expect(mockImportPaths).toHaveBeenCalledWith(['/collection.json']);
     expect(result.Files).toEqual([]);
   });
 

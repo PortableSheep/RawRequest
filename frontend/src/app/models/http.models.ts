@@ -4,6 +4,8 @@ export interface Request {
   headers: { [key: string]: string };
   body?: string | FormData;
   name?: string;
+  /** Text of the "### title" line above it; for display only. */
+  title?: string;
   group?: string;
   preScript?: string;
   postScript?: string;
@@ -11,10 +13,21 @@ export interface Request {
   loadTest?: LoadTestConfig;
   noHistory?: boolean;
   isMock?: boolean;
-  options?: {
-    timeout?: number;
-    noRedirect?: boolean;
-  }
+  options?: RequestOptions;
+}
+
+/** Transport settings from @directives; mirrors engine.Options in Go. */
+export interface RequestOptions {
+  timeout?: number;
+  noRedirect?: boolean;
+  insecure?: boolean;
+  noCookies?: boolean;
+  proxy?: string;
+  ca?: string;
+  cert?: string;
+  key?: string;
+  proto?: string;
+  auth?: string[];
 }
 
 export interface RequestPreview {
@@ -46,6 +59,37 @@ export interface ResponsePreview {
   assertions?: AssertionResult[];
   isBinary?: boolean;
   contentType?: string;
+  /** Why no usable response arrived. */
+  error?: string;
+  warnings?: string[];
+  redirects?: RedirectHop[];
+  /** Not sent, because a request it depends on failed. */
+  skipped?: boolean;
+  cancelled?: boolean;
+}
+
+export interface RedirectHop {
+  status: number;
+  url: string;
+}
+
+/** Live update from a WebSocket or streaming response. */
+export interface StreamMessage {
+  kind: 'open' | 'in' | 'out' | 'chunk' | 'close';
+  data: string;
+  time: string;
+  /** On "open": the connection accepts messages. */
+  interactive?: boolean;
+}
+
+export interface CookieInfo {
+  domain: string;
+  path: string;
+  name: string;
+  value: string;
+  expires?: string;
+  secure: boolean;
+  httpOnly: boolean;
 }
 
 export interface AssertionResult {
@@ -182,7 +226,6 @@ export interface ResponseData {
   statusText: string;
   headers: { [key: string]: string };
   body: string;
-  json?: any;
   loadTestMetrics?: LoadTestMetrics;
   responseTime: number;
   timing?: TimingBreakdown;
@@ -193,6 +236,15 @@ export interface ResponseData {
   assertions?: AssertionResult[];
   isBinary?: boolean;
   contentType?: string;
+  /** Why no usable response arrived. */
+  error?: string;
+  warnings?: string[];
+  redirects?: RedirectHop[];
+  /** Not sent, because a request it depends on failed. */
+  skipped?: boolean;
+  cancelled?: boolean;
+  /** From a run with a @no-history request: show it, but never write it to disk. */
+  noHistory?: boolean;
 }
 
 export interface FileTab {
@@ -209,6 +261,8 @@ export interface FileTab {
   filePath?: string;  // Full path to the file on disk (if opened from file system)
   savedContent?: string; // Content of the file as saved on disk (used to track dirty state)
   activeRequestIndex?: number | null;
+  /** Values scripts captured this session; never written to disk. */
+  sessionVariables?: { [key: string]: string };
 }
 
 export interface HistoryItem {

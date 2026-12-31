@@ -9,6 +9,8 @@ import (
 	"testing"
 )
 
+const testServiceToken = "test-token"
+
 // newTestServiceServer wires up a fresh httpService/mux/httptest.Server triple
 // for exercising the transport layer end-to-end. If app is nil, a bare
 // NewApp() is used. The server is closed automatically via t.Cleanup.
@@ -17,10 +19,8 @@ func newTestServiceServer(t *testing.T, app *App) (*httpService, *httptest.Serve
 	if app == nil {
 		app = NewApp()
 	}
-	svc := &httpService{app: app}
-	mux := http.NewServeMux()
-	svc.registerRoutes(mux)
-	server := httptest.NewServer(withServiceCORS(mux))
+	svc := &httpService{app: app, token: testServiceToken}
+	server := httptest.NewServer(svc.handler())
 	t.Cleanup(server.Close)
 	return svc, server
 }
@@ -38,7 +38,13 @@ func postJSONTo(t *testing.T, baseURL, path string, payload any) *http.Response 
 // postRawTo POSTs raw bytes (as application/json) to baseURL+path.
 func postRawTo(t *testing.T, baseURL, path string, body []byte) *http.Response {
 	t.Helper()
-	resp, err := http.Post(baseURL+path, "application/json", bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, baseURL+path, bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("new request %s: %v", path, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+testServiceToken)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("post %s: %v", path, err)
 	}
@@ -59,6 +65,7 @@ func requestTo(t *testing.T, method, baseURL, path, body string) *http.Response 
 	if err != nil {
 		t.Fatalf("new request %s %s: %v", method, path, err)
 	}
+	req.Header.Set("Authorization", "Bearer "+testServiceToken)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("do request %s %s: %v", method, path, err)

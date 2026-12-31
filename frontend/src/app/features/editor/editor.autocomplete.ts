@@ -1,6 +1,7 @@
 import { autocompletion, Completion, CompletionContext, CompletionResult, CompletionSection, insertCompletionText } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
 
+import { isMethodLine } from '../../utils/http-file-analysis';
 import { ANNOTATIONS, CONTENT_TYPES, HTTP_HEADERS, HTTP_METHODS, LOAD_TEST_KEYS } from './editor.constants';
 import { computeRequestBlockIndex, findRequestIndexByPos } from './editor-request-indexer.logic';
 import { buildDependsIndex, buildNameToIndex } from './editor.lint.logic';
@@ -148,10 +149,10 @@ function httpCompletions(context: CompletionContext, deps: AutocompleteDeps): Co
     const from = context.pos - prefix.length - 1;
     return {
       from,
-      options: ANNOTATIONS.map(a => ({
-        label: a,
+      options: Object.entries(ANNOTATIONS).map(([label, detail]) => ({
+        label,
         type: 'keyword',
-        detail: a === '@timeout' ? 'timeout in ms' : a === '@no-history' ? 'skip saving response to disk (PHI)' : ''
+        detail
       })),
       validFor: /^@?[a-z\-]*$/i
     };
@@ -180,7 +181,8 @@ function httpCompletions(context: CompletionContext, deps: AutocompleteDeps): Co
     lineType !== 'MethodLine' &&
     lineType !== 'AnnotationLine' &&
     lineType !== 'SeparatorLine' &&
-    !trimmedLine.match(/^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|@|#)/i) &&
+    !isMethodLine(trimmedLine) &&
+    !/^[@#]/.test(trimmedLine) &&
     !trimmedLine.startsWith('{') &&
     !trimmedLine.startsWith('[')
   ) {

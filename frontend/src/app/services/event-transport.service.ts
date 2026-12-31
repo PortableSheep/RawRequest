@@ -1,6 +1,6 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { EventsOn } from '@wailsjs/runtime/runtime';
-import { resolveServiceBackendBaseUrl } from './backend-client-config';
+import { ServiceConnectionService } from './service-connection.service';
 
 type EventHandler = (payload: any) => void;
 type TransportMode = 'auto' | 'wails' | 'service';
@@ -9,18 +9,10 @@ type TransportMode = 'auto' | 'wails' | 'service';
   providedIn: 'root'
 })
 export class EventTransportService {
-  private readonly storage = this.resolveStorage();
-  private readonly serviceBaseUrl = resolveServiceBackendBaseUrl(globalThis as any, this.storage);
+  private readonly service = inject(ServiceConnectionService);
   private source: EventSource | null = null;
+  private connecting = false;
   private readonly handlers = new Map<string, Set<EventHandler>>();
-
-  private resolveStorage(): Pick<Storage, 'getItem'> | null {
-    try {
-      return typeof localStorage !== 'undefined' ? localStorage : null;
-    } catch {
-      return null;
-    }
-  }
 
   private hasWailsRuntime(): boolean {
     const g: any = globalThis as any;
@@ -52,7 +44,7 @@ export class EventTransportService {
       return () => {};
     }
 
-    this.ensureServiceStream();
+    void this.ensureServiceStream();
 
     let set = this.handlers.get(event);
     if (!set) {
@@ -74,12 +66,18 @@ export class EventTransportService {
     };
   }
 
-  private ensureServiceStream(): void {
-    if (this.source) {
+  private async ensureServiceStream(): Promise<void> {
+    if (this.source || this.connecting) {
       return;
     }
-
-    this.source = new EventSource(`${this.serviceBaseUrl}/v1/events`);
+    this.connecting = true;
+    const { baseUrl, token } = await this.service.ready();
+    this.connecting = false;
+    if (!this.handlers.size) {
+      return;
+    }
+    // EventSource cannot send headers, so the token goes in the query here.
+    this.source = new EventSource(`${baseUrl}/v1/events?token=${encodeURIComponent(token)}`);
     this.source.onmessage = (message: MessageEvent<string>) => {
       this.dispatchServiceMessage(message.data);
     };

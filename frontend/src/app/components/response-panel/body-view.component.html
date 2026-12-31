@@ -1,0 +1,56 @@
+@let res = response();
+<div class="body-tools">
+  @if (preview()) {
+    <button type="button" class="rr-btn rr-btn--ghost" [attr.aria-pressed]="previewing()" (click)="showSource.set(previewing())">
+      {{ previewing() ? (res.isBinary ? 'Hide preview' : 'Show source') : 'Preview' }}
+    </button>
+  }
+  @if (!res.isBinary && res.body && !previewing()) {
+    <div class="body-tools__search">
+      <input #searchBox type="search" class="body-tools__input" placeholder="Find in body" aria-label="Find in body"
+        autocomplete="off" spellcheck="false" [ngModel]="query()" (ngModelChange)="query.set($event)" (keydown)="onSearchKey($event)" />
+      @if (query()) {
+        <span class="body-tools__count" role="status">{{ matchCount() ? match() + 1 + ' of ' + matchCount() : 'No matches' }}</span>
+        <button type="button" class="rr-icon-btn" (click)="step(-1)" [disabled]="!matchCount()" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
+        <button type="button" class="rr-icon-btn" (click)="step(1)" [disabled]="!matchCount()" aria-label="Next match" title="Next match (Enter)">↓</button>
+      }
+    </div>
+    @if (json()) {
+      <input type="text" class="body-tools__input rr-mono" placeholder="Filter: items[*].name" aria-label="Filter JSON by path"
+        title="Examples: data.items[0], items[*].id, ..name, items[?(@.price > 10)]"
+        autocomplete="off" spellcheck="false" [attr.aria-invalid]="!!filtered().error" [ngModel]="path()" (ngModelChange)="path.set($event)" />
+    }
+  }
+  <span class="body-tools__space"></span>
+  @if (!res.isBinary) {
+    <button type="button" class="rr-btn rr-btn--ghost" [disabled]="!res.body" [attr.data-state]="copyState()" (click)="copy()">
+      {{ copyState() === 'copied' ? 'Copied' : copyState() === 'error' ? 'Copy failed' : 'Copy' }}
+    </button>
+  }
+  <button type="button" class="rr-btn rr-btn--ghost" [disabled]="!res.body || saveState() === 'saving'" [attr.data-state]="saveState()" (click)="save()">
+    {{ saveState() === 'saving' ? 'Saving…' : saveState() === 'saved' ? 'Saved' : saveState() === 'error' ? 'Save failed' : 'Save' }}
+  </button>
+</div>
+
+@if (filtered().error) {
+  <p class="body-note body-note--error">{{ filtered().error }}</p>
+} @else if (filtered().count === 0) {
+  <p class="body-note">Nothing in this response matches the filter.</p>
+}
+
+@if (previewing()) {
+  @if (imageUrl(); as src) {
+    <div class="body-image"><img [src]="src" alt="Response image" /></div>
+  } @else if (html(); as page) {
+    <iframe class="body-page" sandbox="" [srcdoc]="page" title="Page preview"></iframe>
+  }
+} @else if (res.isBinary) {
+  <div class="body-empty">
+    <p>Binary response</p>
+    <p>{{ res.contentType || 'Unknown type' }}{{ res.size ? ', ' + formatSize(res.size) : '' }}</p>
+  </div>
+} @else if (!res.body) {
+  <p class="body-empty">The response has no body.</p>
+} @else {
+  <app-virtual-response-body class="body-text" [body]="filtered().text" [query]="query()" [activeMatch]="match()"></app-virtual-response-body>
+}

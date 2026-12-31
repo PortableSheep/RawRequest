@@ -1,0 +1,11 @@
+@mockinit
+< {
+  db.exec("CREATE TABLE t (id INTEGER)");
+}
+
+### get user
+@mock
+GET /users/{{id}}
+Content-Type: application/json
+
+{"id": "{{id}}"}

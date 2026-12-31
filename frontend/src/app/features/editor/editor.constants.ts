@@ -17,8 +17,29 @@ export const CONTENT_TYPES = [
   'text/xml'
 ] as const;
 
-export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'] as const;
-export const ANNOTATIONS = ['@name', '@depends', '@load', '@timeout', '@env', '@no-history'] as const;
+export const HTTP_METHODS = [
+  'GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'TRACE', 'CONNECT', 'GRAPHQL', 'WEBSOCKET', 'GRPC'
+] as const;
+export const ANNOTATIONS: Readonly<Record<string, string>> = {
+  '@name': 'name used by @depends and {{name.response…}}',
+  '@depends': 'run another request first',
+  '@group': 'group requests in the file',
+  '@load': 'run as a load test',
+  '@timeout': 'e.g. 5s, or milliseconds',
+  '@env': 'variable for one environment',
+  '@auth': 'basic, bearer, digest, oauth2, aws…',
+  '@no-redirect': 'do not follow redirects',
+  '@no-cookies': 'neither send nor store cookies',
+  '@no-history': 'do not save the response to history',
+  '@insecure': 'accept any TLS certificate',
+  '@proxy': 'send through a proxy',
+  '@ca': 'extra certificate authority file',
+  '@cert': 'client certificate and key files',
+  '@proto': '.proto file for a gRPC call',
+  '@mock': 'answer from the mock server',
+  '@mockinit': 'set up the mock database',
+  '@tab': 'title of the file tab',
+};
 
 export type LoadTestKey = { label: string; detail: string };
 

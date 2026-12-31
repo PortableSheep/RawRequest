@@ -12,11 +12,11 @@ describe("EditorComponent busy scrim", () => {
     return fixture;
   }
 
-  it("shows a locked scrim while a request is running", () => {
+  it("shows a locked scrim while a request is running (status lives in the active-request card)", () => {
     const el: HTMLElement = create(true).nativeElement;
     const scrim = el.querySelector('[data-testid="editor-busy-scrim"]');
     expect(scrim).toBeTruthy();
-    expect(scrim?.querySelector('[role="status"]')?.textContent).toContain("editor locked");
+    expect(scrim?.querySelector('[role="status"]')).toBeNull();
   });
 
   it("hides the scrim when idle", () => {

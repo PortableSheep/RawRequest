@@ -19,6 +19,8 @@ export class OutlinePanelComponent {
   readonly reqExec = inject(RequestExecutionService);
 
   onRequestSelect = output<number>();
+  /** Emitted when the per-entry play button is clicked. */
+  onRequestRun = output<number>();
 
   filterQuery = signal('');
   filterInput = viewChild<ElementRef>('filterInput');
@@ -43,5 +45,15 @@ export class OutlinePanelComponent {
   selectRequest(index: number): void {
     this.onRequestSelect.emit(index);
     this.panels.showOutlinePanel.set(false);
+  }
+
+  runRequest(index: number, event: MouseEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.onRequestRun.emit(index);
+  }
+
+  isRunning(index: number): boolean {
+    return this.reqExec.pendingRequestIndex === index;
   }
 }

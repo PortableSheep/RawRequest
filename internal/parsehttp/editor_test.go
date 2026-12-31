@@ -77,7 +77,7 @@ func TestWriteRequestToFile_CreateAndAppend(t *testing.T) {
 		Headers: map[string]string{"Accept": "application/json"},
 	}
 
-	err = WriteRequestToFile(tmpFile.Name(), req1)
+	err = WriteRequestToFile(Disk{}, tmpFile.Name(), req1)
 	if err != nil {
 		t.Fatalf("WriteRequestToFile failed: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestWriteRequestToFile_CreateAndAppend(t *testing.T) {
 		Body:   `{"val": 42}`,
 	}
 
-	err = WriteRequestToFile(tmpFile.Name(), req2)
+	err = WriteRequestToFile(Disk{}, tmpFile.Name(), req2)
 	if err != nil {
 		t.Fatalf("WriteRequestToFile failed to append: %v", err)
 	}
@@ -146,7 +146,7 @@ Accept: application/json
 		Headers: map[string]string{"Accept": "application/json", "X-Request-ID": "123"},
 	}
 
-	err = WriteRequestToFile(tmpFile.Name(), updateReq)
+	err = WriteRequestToFile(Disk{}, tmpFile.Name(), updateReq)
 	if err != nil {
 		t.Fatalf("failed to update request: %v", err)
 	}
@@ -177,13 +177,13 @@ func TestSaveVariableInFile(t *testing.T) {
 	tmpFile.Close()
 
 	// 1. Save global variable in new file
-	err = SaveVariableInFile(tmpFile.Name(), "host", "localhost", "")
+	err = SaveVariableInFile(Disk{}, tmpFile.Name(), "host", "localhost", "")
 	if err != nil {
 		t.Fatalf("SaveVariableInFile failed: %v", err)
 	}
 
 	// 2. Save environment variable
-	err = SaveVariableInFile(tmpFile.Name(), "token", "env-token", "dev")
+	err = SaveVariableInFile(Disk{}, tmpFile.Name(), "token", "env-token", "dev")
 	if err != nil {
 		t.Fatalf("SaveVariableInFile failed: %v", err)
 	}
@@ -194,19 +194,19 @@ func TestSaveVariableInFile(t *testing.T) {
 		Method: "GET",
 		URL:    "http://{{host}}/ping",
 	}
-	err = WriteRequestToFile(tmpFile.Name(), req)
+	err = WriteRequestToFile(Disk{}, tmpFile.Name(), req)
 	if err != nil {
 		t.Fatalf("WriteRequestToFile failed: %v", err)
 	}
 
 	// 4. Save another variable (should append to variables block before the request)
-	err = SaveVariableInFile(tmpFile.Name(), "port", "8080", "")
+	err = SaveVariableInFile(Disk{}, tmpFile.Name(), "port", "8080", "")
 	if err != nil {
 		t.Fatalf("SaveVariableInFile failed: %v", err)
 	}
 
 	// 5. Update an existing variable
-	err = SaveVariableInFile(tmpFile.Name(), "host", "127.0.0.1", "")
+	err = SaveVariableInFile(Disk{}, tmpFile.Name(), "host", "127.0.0.1", "")
 	if err != nil {
 		t.Fatalf("SaveVariableInFile failed: %v", err)
 	}
@@ -261,5 +261,34 @@ func TestFormatRequestSeparatorHasLabel(t *testing.T) {
 		if !strings.HasPrefix(out, c.want) {
 			t.Fatalf("expected prefix %q, got %q", c.want, out)
 		}
+	}
+}
+
+func TestUpdateTouchesOnlyWhatChanged(t *testing.T) {
+	const original = "@v = 1\n\n### login\n// why\n@name login\n@auth bearer {{t}}\n@no-history\nPOST https://x.test/a\n    ?b=1\nX-B: 1\n# note\nX-A: 2\n\n{\"a\": 1}\n\n< {\n  setVar('a', 1);\n}\n\n### next\nGET https://x.test/n\n"
+	for _, tc := range []struct {
+		req      RequestData
+		old, new string
+	}{
+		{RequestData{Body: `{"a": 2}`}, `{"a": 1}`, `{"a": 2}`},
+		{RequestData{PreScript: "  setVar('a', 2);"}, "('a', 1)", "('a', 2)"},
+		{RequestData{Method: "PUT", URL: "https://x.test/z"}, "POST https://x.test/a\n    ?b=1", "PUT https://x.test/z"},
+		{RequestData{Depends: "boot"}, "@no-history\n", "@no-history\n@depends boot\n"},
+		{RequestData{Name: "signin"}, "### login\n// why\n@name login", "### signin\n// why\n@name signin"},
+	} {
+		path := t.TempDir() + "/f.http"
+		if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpdateRequestInFile(Disk{}, path, "login", tc.req); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(path)
+		if want := strings.Replace(original, tc.old, tc.new, 1); string(got) != want {
+			t.Errorf("%+v:\n%s\nwant:\n%s", tc.req, got, want)
+		}
+	}
+	if err := WriteRequestToFile(Disk{}, t.TempDir()+"/n.http", RequestData{Name: "x", Method: "GET", URL: "/", Body: "a\n### b"}); err == nil {
+		t.Error("a body that splits the file should be refused")
 	}
 }

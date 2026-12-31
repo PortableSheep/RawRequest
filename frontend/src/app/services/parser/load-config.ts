@@ -8,7 +8,7 @@ export function parseLoadConfig(configStr: string): LoadConfig {
   }
 
   const normalizeKey = (raw: string): string => {
-    const k = (raw || '').trim().toLowerCase();
+    const k = (raw || '').trim().toLowerCase().replace(/[-_]/g, '');
     const map: Record<string, string> = {
       // concurrency
       concurrency: 'concurrent',
@@ -43,7 +43,6 @@ export function parseLoadConfig(configStr: string): LoadConfig {
       ramp: 'rampUp',
       rampup: 'rampUp',
       spawnrate: 'spawnRate',
-      spawn_rate: 'spawnRate',
       r: 'spawnRate',
 
       // users range
@@ -55,6 +54,7 @@ export function parseLoadConfig(configStr: string): LoadConfig {
       // global throttle
       rps: 'requestsPerSecond',
       requestspersecond: 'requestsPerSecond',
+      targetrps: 'requestsPerSecond',
 
       // early abort
       failureratethreshold: 'failureRateThreshold',
@@ -78,7 +78,7 @@ export function parseLoadConfig(configStr: string): LoadConfig {
       adaptivefailrate: 'adaptiveFailureRate',
       adaptivefailure: 'adaptiveFailureRate',
       adaptivefailurethreshold: 'adaptiveFailureRate',
-      adaptive_threshold: 'adaptiveFailureRate',
+      adaptivethreshold: 'adaptiveFailureRate',
 
       adaptivewindow: 'adaptiveWindow',
       window: 'adaptiveWindow',
@@ -105,14 +105,16 @@ export function parseLoadConfig(configStr: string): LoadConfig {
       'concurrent',
       'iterations',
       'start',
+      'startUsers',
       'max',
+      'maxUsers',
       'spawnRate',
       'requestsPerSecond',
       'adaptiveBackoffStep',
     ].includes(key);
   };
 
-  const pairRx = /([A-Za-z_][\w-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s,]+)\s*(?:,|\s|$)/g;
+  const pairRx = /([A-Za-z_][\w-]*)\s*[=:]\s*("[^"]*"|'[^']*'|[^\s,]+)\s*(?:,|\s|$)/g;
   let match: RegExpExecArray | null;
   while ((match = pairRx.exec(source)) !== null) {
     const rawKey = match[1];
@@ -126,13 +128,10 @@ export function parseLoadConfig(configStr: string): LoadConfig {
     }
 
     const key = normalizeKey(rawKey);
-    if (shouldParseInt(key)) {
-      const n = parseInt(rawValue, 10);
-      if (!isNaN(n)) {
-        config[key] = n;
-      } else {
-        config[key] = rawValue;
-      }
+    if (shouldParseInt(key) && /^[+-]?\d+$/.test(rawValue)) {
+      config[key] = parseInt(rawValue, 10);
+    } else if (key === 'adaptive' && /^(1|t|true|0|f|false)$/i.test(rawValue)) {
+      config[key] = /^(1|t|true)$/i.test(rawValue);
     } else {
       config[key] = rawValue;
     }

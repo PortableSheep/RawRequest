@@ -149,7 +149,7 @@ describe('WorkspaceStateService', () => {
       service.addFileFromContent('x.http', 'GET http://x');
       service.reorderTabs(0, 1);
       expect(await service.openFilesFromDisk()).toBe(false);
-      expect(await service.importCollection('postman')).toBe(0);
+      expect(await service.importCollection('files')).toBeNull();
       await service.openExamplesFile();
       await service.openMockDemoFile();
 

@@ -1,0 +1,28 @@
+@tab "Corpus"
+@baseUrl = https://example.com
+@base-url=https://dash.example.com
+@empty =
+@env.dev.token abc
+@env.pre-prod.api-key = k=v
+
+### First
+@name First
+@timeout 5s
+@group Admin
+GET {{baseUrl}}/items
+    ?page=1
+    &size=20 HTTP/1.1
+Accept: application/json
+X-Empty:
+X-Tag: one
+x-tag: two
+
+###
+# @name second
+POST /login
+Content-Type: application/json
+
+{"a": 1}
+
+### group: Users ###
+DELETE /users/1

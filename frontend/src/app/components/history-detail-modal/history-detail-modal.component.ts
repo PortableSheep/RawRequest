@@ -1,10 +1,12 @@
-import { Component, input, output, effect, HostListener, computed, signal, OnDestroy } from '@angular/core';
+import { Component, input, output, effect, HostListener, computed, signal, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { VirtualResponseBodyComponent } from '../virtual-response-body/virtual-response-body.component';
 import { FocusTrapDirective } from '../../directives/focus-trap.directive';
 import { IconComponent } from '../icon/icon.component';
 import type { HistoryItem, LoadTestMetrics } from '../../models/http.models';
 import { formatResponseBody } from '../../utils/response-body-format';
+import { buildCurlFromHistory, buildHttpBlockFromHistory } from '../../utils/history-export';
+import { ToastService } from '../../services/toast.service';
 
 @Component({
   selector: 'app-history-detail-modal',
@@ -18,6 +20,11 @@ export class HistoryDetailModalComponent implements OnDestroy {
   item = input<HistoryItem | null>(null);
 
   onClose = output<void>();
+
+  private readonly toast = inject(ToastService);
+
+  readonly httpBlock = computed(() => (this.item() ? buildHttpBlockFromHistory(this.item()!) : null));
+  readonly curlCommand = computed(() => (this.item() ? buildCurlFromHistory(this.item()!) : null));
 
   activeTab: 'body' | 'headers' | 'summary' | 'raw' = 'body';
   readonly copyState = signal<'idle' | 'copied' | 'error'>('idle');
@@ -112,6 +119,31 @@ export class HistoryDetailModalComponent implements OnDestroy {
     } catch {
       this.setCopyState('error');
     }
+  }
+
+  async copyText(text: string | null, successMessage: string): Promise<void> {
+    if (!text) {
+      this.toast.info('No request data stored for this history entry.');
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      this.toast.error('Clipboard unavailable');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      this.toast.success(successMessage);
+    } catch {
+      this.toast.error('Copy failed');
+    }
+  }
+
+  copyAsHttp(): void {
+    void this.copyText(this.httpBlock(), 'Copied .http block to clipboard');
+  }
+
+  copyAsCurl(): void {
+    void this.copyText(this.curlCommand(), 'Copied cURL command to clipboard');
   }
 
   private setCopyState(state: 'idle' | 'copied' | 'error'): void {

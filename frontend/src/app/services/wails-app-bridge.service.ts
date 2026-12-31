@@ -43,9 +43,24 @@ export class WailsAppBridgeService implements AppBridgeContract {
     return ReadFileContents(path);
   }
 
-  async openImportFileDialog(): Promise<string> {
-    const { OpenImportFileDialog } = await import('@wailsjs/go/app/App');
-    return OpenImportFileDialog();
+  async openFolderDialog(): Promise<string> {
+    const { OpenFolderDialog } = await import('@wailsjs/go/app/App');
+    return OpenFolderDialog();
+  }
+
+  async listWorkspace(dir: string): Promise<AppModels.WorkspaceFile[]> {
+    const { ListWorkspace } = await import('@wailsjs/go/app/App');
+    return ListWorkspace(dir);
+  }
+
+  async createHttpFile(dir: string, name: string): Promise<string> {
+    const { CreateHttpFile } = await import('@wailsjs/go/app/App');
+    return CreateHttpFile(dir, name);
+  }
+
+  async openImportFilesDialog(): Promise<string[]> {
+    const { OpenImportFilesDialog } = await import('@wailsjs/go/app/App');
+    return (await OpenImportFilesDialog()) ?? [];
   }
 
   async openImportDirectoryDialog(): Promise<string> {
@@ -53,9 +68,9 @@ export class WailsAppBridgeService implements AppBridgeContract {
     return OpenImportDirectoryDialog();
   }
 
-  async importFromPath(path: string): Promise<ImportersModels.ImportResult> {
-    const { ImportFromPath } = await import('@wailsjs/go/app/App');
-    return ImportFromPath(path);
+  async importPaths(paths: string[]): Promise<ImportersModels.ImportResult> {
+    const { ImportPaths } = await import('@wailsjs/go/app/App');
+    return ImportPaths(paths);
   }
 
   async saveFileContents(path: string, content: string): Promise<string> {
@@ -73,7 +88,7 @@ export class WailsAppBridgeService implements AppBridgeContract {
     return MigrateResponsesFromRunLocationToHttpFile(fileId, path);
   }
 
-  async ensureServiceRunning(baseUrl: string): Promise<void> {
+  async ensureServiceRunning(baseUrl: string): Promise<AppModels.ServiceConnection> {
     const { EnsureServiceRunning } = await import('@wailsjs/go/app/App');
     return EnsureServiceRunning(baseUrl);
   }
@@ -141,5 +156,19 @@ export class WailsAppBridgeService implements AppBridgeContract {
   async saveBase64ToFile(base64Data: string, contentType: string, requestUrl: string): Promise<string> {
     const { SaveBase64ToFile } = await import('@wailsjs/go/app/App');
     return SaveBase64ToFile(base64Data, contentType, requestUrl);
+  }
+
+  async setUnsavedChanges(dirty: boolean): Promise<void> {
+    const g: any = globalThis as any;
+    if (!g?.go?.app?.App?.SetUnsavedChanges) return;
+    const { SetUnsavedChanges } = await import('@wailsjs/go/app/App');
+    return SetUnsavedChanges(dirty);
+  }
+
+  async quitApp(): Promise<void> {
+    const g: any = globalThis as any;
+    if (!g?.go?.app?.App?.QuitApp) return;
+    const { QuitApp } = await import('@wailsjs/go/app/App');
+    return QuitApp();
   }
 }

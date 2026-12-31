@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
+	"net/url"
 	"strings"
+	"sync"
 
 	"rawrequest/internal/cli"
+	"rawrequest/internal/engine"
 	"rawrequest/internal/parsehttp"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -20,6 +22,8 @@ type Options struct {
 	SecretResolver cli.SecretResolver
 	Version        string
 	Workspace      string
+	// AllowHosts limits which hosts requests may reach. Empty allows any.
+	AllowHosts []string
 }
 
 // Serve creates and starts the MCP stdio server.
@@ -44,7 +48,10 @@ func Serve(opts Options) error {
 		secretResolver: opts.SecretResolver,
 		version:        opts.Version,
 		workspace:      workspace,
+		allowHosts:     opts.AllowHosts,
 		sessionVars:    make(map[string]string),
+		scriptVars:     make(map[string]map[string]string),
+		jar:            engine.NewCookieJar(),
 	}
 
 	// Tools
@@ -76,7 +83,30 @@ type handlers struct {
 	secretResolver cli.SecretResolver
 	version        string
 	workspace      string
-	sessionVars    map[string]string
+	allowHosts     []string
+
+	mu          sync.Mutex // tool calls may arrive concurrently
+	sessionVars map[string]string
+	scriptVars  map[string]map[string]string // set by scripts, per .http file
+	jar         *engine.CookieJar
+}
+
+// files limits file access to the workspace.
+func (h *handlers) files() workspaceFiles { return workspaceFiles(h.workspace) }
+
+// checkURL enforces --allow-host.
+func (h *handlers) checkURL(u *url.URL) error {
+	if len(h.allowHosts) == 0 {
+		return nil
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, pattern := range h.allowHosts {
+		pattern = strings.ToLower(pattern)
+		if host == pattern || strings.HasPrefix(pattern, "*.") && strings.HasSuffix(host, pattern[1:]) {
+			return nil
+		}
+	}
+	return fmt.Errorf("host %s is not in this server's --allow-host list", u.Hostname())
 }
 
 // --- Tool definitions ---
@@ -247,7 +277,7 @@ func saveVariableTool() mcp.Tool {
 func (h *handlers) resolveFile(req mcp.CallToolRequest) (string, error) {
 	file := req.GetString("file", "")
 	if file != "" {
-		return ResolveFilePath(h.workspace, file), nil
+		return ResolveFilePath(h.workspace, file)
 	}
 
 	// Auto-discover
@@ -262,7 +292,7 @@ func (h *handlers) resolveFile(req mcp.CallToolRequest) (string, error) {
 		list := strings.Join(files, "\n  ")
 		return "", fmt.Errorf("multiple .http files found. Specify 'file' parameter or use list_files tool:\n  %s", list)
 	}
-	return ResolveFilePath(h.workspace, files[0]), nil
+	return ResolveFilePath(h.workspace, files[0])
 }
 
 func (h *handlers) handleListFiles(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -283,8 +313,11 @@ func (h *handlers) handleListFiles(_ context.Context, _ mcp.CallToolRequest) (*m
 
 	var summaries []fileSummary
 	for _, f := range files {
-		absPath := ResolveFilePath(h.workspace, f)
-		content, err := os.ReadFile(absPath)
+		absPath, err := ResolveFilePath(h.workspace, f)
+		if err != nil {
+			continue
+		}
+		content, err := h.files().ReadFile(absPath)
 		if err != nil {
 			continue
 		}
@@ -315,7 +348,7 @@ func (h *handlers) handleListRequests(_ context.Context, req mcp.CallToolRequest
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	content, err := os.ReadFile(file)
+	content, err := h.files().ReadFile(file)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Error reading file: %s", err)), nil
 	}
@@ -331,7 +364,7 @@ func (h *handlers) handleListRequests(_ context.Context, req mcp.CallToolRequest
 	return mcp.NewToolResultText(string(data)), nil
 }
 
-func (h *handlers) handleRunRequest(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (h *handlers) handleRunRequest(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	file, err := h.resolveFile(req)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -345,7 +378,7 @@ func (h *handlers) handleRunRequest(_ context.Context, req mcp.CallToolRequest) 
 		env = "default"
 	}
 
-	content, err := os.ReadFile(file)
+	content, err := h.files().ReadFile(file)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Error reading file: %s", err)), nil
 	}
@@ -356,64 +389,51 @@ func (h *handlers) handleRunRequest(_ context.Context, req mcp.CallToolRequest) 
 		return mcp.NewToolResultError(fmt.Sprintf("No request found with name '%s'", name)), nil
 	}
 
-	// Build runner with session variables + file variables
-	opts := &cli.Options{
-		File:        file,
-		Variables:   make(map[string]string),
-		Environment: env,
-		Timeout:     30,
-	}
+	opts := &cli.Options{File: file, Variables: map[string]string{}, Environment: env, Timeout: 30}
+	h.mu.Lock()
 	for k, v := range h.sessionVars {
 		opts.Variables[k] = v
 	}
-
 	runner := cli.NewRunner(opts, h.version)
+	runner.RestoreScriptVariables(h.scriptVars[file])
+	h.mu.Unlock()
+	runner.SetContext(ctx)
+	runner.LoadFile(parsed)
+	runner.SetTransport(engine.Input{
+		CheckURL: h.checkURL,
+		// Bodies, certificates and .proto files too: a request must not be a
+		// way to send files from elsewhere on this computer.
+		Options: engine.Options{ReadFile: h.files().ReadFile},
+	})
+	if h.jar != nil {
+		runner.SetJar(h.jar)
+	}
 	if h.secretResolver != nil {
 		runner.SetSecretResolver(h.secretResolver)
 	}
 
-	// Collect variables before execution to detect changes from scripts
-	varsBefore := make(map[string]string, len(h.sessionVars))
-	for k, v := range h.sessionVars {
-		varsBefore[k] = v
-	}
-
-	// Load file variables (session vars take precedence)
-	for k, v := range parsed.Variables {
-		if _, exists := opts.Variables[k]; !exists {
-			runner.SetVariable(k, v)
-		}
-	}
-
-	// Load environment-profile variables. These are kept in the runner's
-	// separate envVars tier (not merged into session/file variables) so
-	// resolution precedence matches CLI mode exactly: session and file
-	// variables win over a same-named environment-profile value. Previously
-	// this loop called SetVariable directly, which unconditionally
-	// overwrote session/file variables with the environment-profile value —
-	// the opposite precedence from CLI — for any colliding key.
-	if envVars, ok := parsed.Environments[env]; ok {
-		runner.SetEnvVars(envVars)
-	}
-
-	// Execute the request together with its full @depends chain (if any),
-	// sharing one positional response store across the chain so a dependent
-	// request can reference a dependency's response via
-	// {{requestN.response...}} — matching the Desktop app's chain execution
-	// (requestchain.Execute / templating.Resolve) and CLI's `run` command
-	// (see cli.RunSelected). Previously this ran only requests[0], silently
-	// ignoring @depends entirely.
 	results, err := cli.RunSelected(parsed, runner, []string{name})
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Error resolving request chain: %s", err)), nil
 	}
-
-	// Persist any variables set by scripts back to session
-	for k, v := range runner.GetVariables() {
-		if prev, ok := varsBefore[k]; !ok || prev != v {
-			h.sessionVars[k] = v
-		}
+	for i := range results {
+		results[i] = runner.RedactResult(results[i])
 	}
+
+	// Values captured by scripts stay with the file whose script set them.
+	// Only this run's own assignments: another call may have changed or
+	// replaced the rest while this one was running.
+	h.mu.Lock()
+	for key, value := range runner.AssignedVariables() {
+		if h.scriptVars == nil {
+			h.scriptVars = map[string]map[string]string{}
+		}
+		if h.scriptVars[file] == nil {
+			h.scriptVars[file] = map[string]string{}
+		}
+		h.scriptVars[file][key] = value
+	}
+	h.mu.Unlock()
 
 	// Keep the historical single-object JSON shape when the request has no
 	// @depends chain (the common case), and only return an array when the
@@ -440,7 +460,7 @@ func (h *handlers) handleListEnvironments(_ context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	content, err := os.ReadFile(file)
+	content, err := h.files().ReadFile(file)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Error reading file: %s", err)), nil
 	}
@@ -479,8 +499,13 @@ func (h *handlers) handleSetVariable(_ context.Context, req mcp.CallToolRequest)
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
+	h.mu.Lock()
 	h.sessionVars[key] = value
-	return mcp.NewToolResultText(fmt.Sprintf("Variable '%s' set to '%s'", key, value)), nil
+	for _, vars := range h.scriptVars {
+		delete(vars, key) // the newest assignment wins
+	}
+	h.mu.Unlock()
+	return mcp.NewToolResultText(fmt.Sprintf("Variable '%s' set", key)), nil
 }
 
 func getArguments(req mcp.CallToolRequest) map[string]interface{} {
@@ -504,7 +529,9 @@ func (h *handlers) handleCreateRequest(_ context.Context, req mcp.CallToolReques
 	file, err := h.resolveFile(req)
 	if err != nil {
 		if strings.Contains(err.Error(), "no .http files found") {
-			file = ResolveFilePath(h.workspace, "requests.http")
+			if file, err = ResolveFilePath(h.workspace, "requests.http"); err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
 		} else {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -569,10 +596,10 @@ func (h *handlers) handleCreateRequest(_ context.Context, req mcp.CallToolReques
 		PostScript: postScript,
 		Group:      group,
 		Depends:    depends,
-		Timeout:    timeout,
+		Timeout:    timeout * 1000,
 	}
 
-	err = parsehttp.WriteRequestToFile(file, reqData)
+	err = parsehttp.WriteRequestToFile(h.files(), file, reqData)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Failed to write request: %s", err)), nil
 	}
@@ -640,10 +667,10 @@ func (h *handlers) handleUpdateRequest(_ context.Context, req mcp.CallToolReques
 		PostScript: postScript,
 		Group:      group,
 		Depends:    depends,
-		Timeout:    timeout,
+		Timeout:    timeout * 1000,
 	}
 
-	err = parsehttp.UpdateRequestInFile(file, name, reqData)
+	err = parsehttp.UpdateRequestInFile(h.files(), file, name, reqData)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Failed to update request: %s", err)), nil
 	}
@@ -655,7 +682,9 @@ func (h *handlers) handleSaveVariable(_ context.Context, req mcp.CallToolRequest
 	file, err := h.resolveFile(req)
 	if err != nil {
 		if strings.Contains(err.Error(), "no .http files found") {
-			file = ResolveFilePath(h.workspace, "requests.http")
+			if file, err = ResolveFilePath(h.workspace, "requests.http"); err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
 		} else {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -671,7 +700,7 @@ func (h *handlers) handleSaveVariable(_ context.Context, req mcp.CallToolRequest
 	}
 	environment := req.GetString("environment", "")
 
-	err = parsehttp.SaveVariableInFile(file, key, value, environment)
+	err = parsehttp.SaveVariableInFile(h.files(), file, key, value, environment)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("Failed to save variable: %s", err)), nil
 	}
@@ -706,7 +735,7 @@ Content-Type: application/json
 @name getProfile
 @depends login
 GET {{baseUrl}}/profile
-Authorization: Bearer {{response.login.token}}
+Authorization: Bearer {{login.response.body.token}}
 ` + "```" + `
 
 ## Directives
@@ -714,13 +743,19 @@ Authorization: Bearer {{response.login.token}}
 - ` + "`@depends <name1>, <name2>`" + ` — Declare dependencies on other requests
 - ` + "`@env.<envName>.<varName> = <value>`" + ` — Define environment-specific variables
 - ` + "`@timeout <ms>`" + ` — Set request timeout
+- ` + "`@auth bearer <token>`" + ` — Also: basic, apikey, digest, aws, oauth2
+- ` + "`@no-redirect`, `@no-cookies`, `@insecure`, `@proxy <url>`" + ` — Transport settings
 - ` + "`@group <name>`" + ` — Group related requests
 
 ## Variables
 - ` + "`{{variableName}}`" + ` — Replaced with variable value
 - ` + "`{{secret:keyName}}`" + ` — Replaced with secret from vault
 - ` + "`{{env.SYSTEM_VAR}}`" + ` — System environment variable
-- ` + "`{{response.<name>.<path>}}`" + ` — Value from a prior named response
+- ` + "`{{<name>.response.body.<path>}}`" + ` — Value from an earlier response in the @depends chain, e.g. ` + "`{{login.response.body.items.0.id}}`" + `
+- ` + "`{{<name>.response.headers.<header>}}`" + ` and ` + "`{{<name>.response.status}}`" + `
+- ` + "`{{$uuid}}`, `{{$timestamp}}`, `{{$randomInt}}`" + ` — Generated values
+
+A request is not sent while its URL, headers or credentials contain a variable with no value.
 
 ## Workflow
 1. Use **list_files** to discover .http files in the workspace

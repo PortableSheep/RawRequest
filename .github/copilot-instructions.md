@@ -71,29 +71,12 @@ responsibilities:
 - Script logging via ring buffer (`scriptLogs`)
 - Request cancellation tracking (`requestCancels`)
 
-**Key Packages** (in `internal/`):
-- `parsehttp`: Parses `.http` files into request objects. Handles directives like `@name`, `@env.*`, `@depends`, `@load`, and script blocks (`< { }` for pre-scripts, `> { }` for post-scripts)
-- `requestchain`: Executes chained requests respecting `@depends` directives. Maintains `responseStore` for accessing prior request results
-- `scriptruntime`: Provides JavaScript execution context with `ExecutionContext` containing `Request`, `Response`, `Variables`, `ResponseStore`, and `Assertions`
-- `scriptexec`: Executes JavaScript using goja VM, exposes helpers like `setVar()`, `assert()`, `console.log()`
-- `templating`: Resolves `{{variable}}` placeholders including special forms like `{{secret:key}}`, `{{response.name.path.to.value}}`
-- `httpclientlogic`: Core HTTP client logic with timing breakdown (DNS, TCP, TLS, TTFB, content transfer)
-- `loadtest`: Load testing engine with RPS limiting, adaptive spawn rates, failure rate monitoring
-- `secretvaultlogic`: Encrypted secret storage using OS keyring
-- `cli`: CLI mode for running requests from terminal (`rawrequest run`, `rawrequest list`)
-
-**Request Flow**:
-1. Frontend sends `.http` content and selected requests to `App.ExecuteRequests()`
-2. `parsehttp.Parse()` extracts requests, variables, environments, scripts
-3. `requestchain.Execute()` runs requests in dependency order
-4. For each request:
-   - Pre-script executes (`< { }` block)
-   - Template variables resolved (`{{...}}`)
-   - HTTP request sent via `httpclientlogic`
-   - Response parsed by `responseparse`
-   - Post-script executes (`> { }` block) with response data
-   - Variables updated, stored in `responseStore[requestName]`
-5. Results returned to frontend as JSON
+**Key Packages** and **Request Flow**: see
+[docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#backend-structure-internal). In
+short: `internal/cli` parses files and its `Runner` executes them through
+`internal/engine`, for the desktop app, CLI, MCP server and load tests alike.
+The grammar is mirrored in `frontend/src/app/services/parser/parse-http-file.ts`;
+both are held to `testdata/http-corpus/`.
 
 ### Frontend Structure
 
@@ -137,7 +120,6 @@ Variables set via `setVar()` do NOT need to be pre-declared with `@varName =` di
 - **Test files**: Co-located with code as `*_test.go`
 - **Logic packages**: Pure logic in `internal/*/logic.go` with corresponding `logic_test.go`
 - **Platform-specific**: Use build tags for OS-specific code (e.g., `notify_native_darwin.go`, `notify_native_stub.go`)
-- **Generated code**: `script_cleaner_generated.go` is generated via `go generate ./...` (directive in `app.go`)
 
 ### Frontend Code Organization
 - **Small, testable components**: Always aim for creating smaller components that are fully testable. Extract distinct responsibilities into dedicated services or sub-components rather than building monolithic components. A component over ~200 lines likely has multiple concerns that should be separated.

@@ -2,24 +2,18 @@ package app
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestServiceEventsEndpointStreamsPublishedEvents(t *testing.T) {
-	svc := &httpService{app: NewApp()}
-	mux := http.NewServeMux()
-	svc.registerRoutes(mux)
-	server := httptest.NewServer(withServiceCORS(mux))
-	defer server.Close()
+	svc, server := newTestServiceServer(t, nil)
 
-	req, err := http.NewRequest(http.MethodGet, server.URL+"/v1/events", nil)
+	req, err := http.NewRequest(http.MethodGet, server.URL+"/v1/events?token="+testServiceToken, nil)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
@@ -74,23 +68,10 @@ func TestServiceEventsEndpointStreamsPublishedEvents(t *testing.T) {
 }
 
 func TestServiceScriptLogEndpoints(t *testing.T) {
-	svc := &httpService{app: NewApp()}
-	mux := http.NewServeMux()
-	svc.registerRoutes(mux)
-	server := httptest.NewServer(withServiceCORS(mux))
-	defer server.Close()
+	_, server := newTestServiceServer(t, nil)
 
 	postJSON := func(path string, payload any) *http.Response {
-		t.Helper()
-		body, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatalf("marshal payload: %v", err)
-		}
-		resp, err := http.Post(server.URL+path, "application/json", bytes.NewReader(body))
-		if err != nil {
-			t.Fatalf("post %s: %v", path, err)
-		}
-		return resp
+		return postJSONTo(t, server.URL, path, payload)
 	}
 
 	resp := postJSON("/v1/record-script-log", map[string]any{

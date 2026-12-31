@@ -1,7 +1,6 @@
 import { Inject, Injectable, signal } from '@angular/core';
-import { Subject } from 'rxjs';
 import { BACKEND_CLIENT, BackendClientContract } from './backend-client.contract';
-import { isFileScopedEnv, secretIdentity, secretLookupChain } from './secret-scope.logic';
+import { secretIdentity } from './secret-scope.logic';
 
 export type SecretIndex = Partial<Record<string, string[]>>;
 
@@ -9,13 +8,10 @@ export type VaultInfo = any;
 
 @Injectable({ providedIn: 'root' })
 export class SecretService {
-  private readonly pattern = /\{\{\s*secret:([^}\r\n]+?)\s*\}\}/g;
   private cache = new Map<string, string>();
   private pending = new Map<string, Promise<string>>();
   private lastSnapshot: SecretIndex = {};
   private vaultInfoCache: VaultInfo | null = null;
-  private missingSecretSubject = new Subject<{ env: string; key: string }>();
-  private missingSecret$ = this.missingSecretSubject.asObservable();
 
   /** Vault management state exposed for UI binding.
    *  Signals so consumers (templates, computed(), effect()) reactively update
@@ -68,44 +64,6 @@ export class SecretService {
     return this.lastSnapshot;
   }
 
-  /**
-   * Resolve a secret honoring file scope: file+env, file+default, env, default.
-   * `filePath` defaults to the active tab's file (see activeFilePath).
-   */
-  async getSecretValue(env: string, key: string, filePath?: string | null): Promise<string> {
-    const normalizedEnv = this.normalizeEnv(env);
-    const scopeFile = filePath === undefined ? this.activeFilePath() : filePath;
-
-    const chain = secretLookupChain(scopeFile, normalizedEnv);
-    if (chain.some(isFileScopedEnv) && !Object.keys(this.lastSnapshot).length) {
-      try {
-        await this.list();
-      } catch {
-        // fall through; non-file scopes still resolve directly
-      }
-    }
-
-    for (const bucket of chain) {
-      // Skip file-scoped buckets the index says don't hold this key, so we
-      // don't hit the backend (and log warnings) for every request.
-      if (isFileScopedEnv(bucket) && !this.indexHas(bucket, key)) {
-        continue;
-      }
-      const result = await this.getSecretValueExact(bucket, key);
-      if (result.found) {
-        return result.value;
-      }
-    }
-
-    this.handleMissingSecret(normalizedEnv, key);
-    return '';
-  }
-
-  private indexHas(bucket: string, key: string): boolean {
-    const keys = this.lastSnapshot[bucket];
-    return Array.isArray(keys) && keys.includes(key);
-  }
-
   async getSecretValueExact(env: string, key: string): Promise<{ value: string; found: boolean }> {
     const cacheKey = this.buildCacheKey(env, key);
     if (this.cache.has(cacheKey)) {
@@ -135,31 +93,6 @@ export class SecretService {
     }
   }
 
-  async replaceSecrets(input: string, env: string, filePath?: string | null): Promise<string> {
-    if (!input || !input.includes('{{secret:')) {
-      return input;
-    }
-    const matches = Array.from(input.matchAll(this.pattern));
-    if (!matches.length) {
-      return input;
-    }
-
-    const replacements = new Map<string, string>();
-    for (const match of matches) {
-      const token = match[1].trim();
-      if (replacements.has(token)) {
-        continue;
-      }
-      const value = await this.getSecretValue(env, token, filePath);
-      replacements.set(token, value);
-    }
-
-    return input.replace(this.pattern, (_, token: string) => {
-      const trimmedToken = token.trim();
-      return replacements.has(trimmedToken) ? replacements.get(trimmedToken)! : _;
-    });
-  }
-
   clearCache(): void {
     this.cache.clear();
     this.pending.clear();
@@ -187,10 +120,6 @@ export class SecretService {
     return JSON.stringify(normalized, null, 2);
   }
 
-  onMissingSecret() {
-    return this.missingSecret$;
-  }
-
   private normalizeEnv(env: string): string {
     const trimmed = (env || '').trim();
     return trimmed.length ? trimmed : 'default';
@@ -204,9 +133,6 @@ export class SecretService {
     this.vaultInfoCache = null;
   }
 
-  private handleMissingSecret(env: string, key: string) {
-    this.missingSecretSubject.next({ env: this.normalizeEnv(env), key });
-  }
 
   async setMasterPassword(password: string): Promise<void> {
     await this.backend.setMasterPassword(password);

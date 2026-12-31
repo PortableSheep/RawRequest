@@ -10,13 +10,14 @@ describe('http-file-analysis', () => {
   it('detects method lines', () => {
     expect(isMethodLine('GET https://example.com')).toBe(true);
     expect(isMethodLine('  post /v1')).toBe(true);
+    expect(isMethodLine('WEBSOCKET wss://x.test')).toBe(true);
     expect(isMethodLine('### Section')).toBe(false);
   });
 
   it('detects separator lines', () => {
     expect(isSeparatorLine('### Hello')).toBe(true);
     expect(isSeparatorLine('  ### Hello')).toBe(true);
-    expect(isSeparatorLine('###')).toBe(false);
+    expect(isSeparatorLine('###')).toBe(true);
 
 	expect(isSeparatorLine('### #######')).toBe(false);
 	expect(isSeparatorLine('### ############################')).toBe(false);

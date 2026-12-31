@@ -13,14 +13,14 @@ three modes:
 
 1. **Desktop Mode (Wails):** A desktop GUI built with Angular, rendered by a
    native Wails v2 webview.
-2. **CLI Mode:** Command-line tools for running requests (`rawrequest run`)
-   and load tests (`rawrequest load`).
+2. **CLI Mode:** Command-line tools for running requests (`rawrequest run`),
+   load tests (`rawrequest load`), mock servers and imports.
 3. **MCP Mode:** An MCP (Model Context Protocol) stdio server (`rawrequest
    mcp`) for integration with AI assistants.
 
 ### Key Technologies
 
-* **Backend:** Go (1.24+), Wails v2, Goja (JavaScript execution), mcp-go.
+* **Backend:** Go (1.26+), Wails v2, Goja (JavaScript execution), mcp-go.
 * **Frontend:** Angular (v21+), CodeMirror 6, Vitest.
 * **Data Format:** Enhanced `.http` files (JetBrains/VS Code style with
   RawRequest-specific extensions — see [README.md](../README.md) for syntax).
@@ -37,9 +37,8 @@ three modes:
 * **`internal/app/app.go`** defines the `App` struct — the actual Wails-bound
   application object (`Bind: []interface{}{a}` in `main.go`). This is where
   most backend business logic and Wails-callable methods live:
-  * Variable and environment management (`variables`, `environments`,
-    `currentEnv`)
-  * Request execution orchestration
+  * Running requests (`run.go`), by handing them to the shared runner
+  * The workspace folder (`workspace.go`)
   * Secret vault integration (`SecretVault`)
   * Script logging via ring buffer (`scriptLogs`)
   * Request cancellation tracking (`requestCancels`)
@@ -50,59 +49,69 @@ three modes:
 
 ## Backend Structure (`internal/`)
 
-* `parsehttp`: Parses `.http` files into request objects. Handles directives
-  like `@name`, `@env.*`, `@depends`, `@load`, and script blocks (`< { }` for
-  pre-scripts, `> { }` for post-scripts).
-* `requestchain`: Executes chained requests respecting `@depends` directives.
-  Maintains a `responseStore` for accessing prior request results.
-* `scriptruntime`: Provides the JavaScript execution context
-  (`ExecutionContext`) containing `Request`, `Response`, `Variables`,
-  `ResponseStore`, and `Assertions`.
-* `scriptexec`: Executes JavaScript using the Goja VM, exposing helpers like
-  `setVar()`, `assert()`, `console.log()`.
-* `templating`: Resolves `{{variable}}` placeholders, including special forms
-  like `{{secret:key}}` and `{{response.name.path.to.value}}`.
+* `engine`: Sends one request: HTTP, GraphQL, WebSocket and gRPC, with auth
+  (`@auth`), cookies, redirects, TLS and proxy options, and streaming.
+* `cli`: The `.http` parser (`parser.go`), the `Runner` that executes requests,
+  scripts and chains, and the commands (`run`, `load`, `list`, `envs`,
+  `import`, reports, ...). **Every mode runs requests through this `Runner`
+  and `engine`** — desktop, CLI, MCP and load tests behave the same.
+* `parsehttp`: Edits request blocks in place for the MCP `create_request` and
+  `update_request` tools. It leaves lines it was not asked to change alone.
+* `requestchain`: Orders requests by their `@depends` directives.
+* `importers`: Converts Postman, Insomnia, Bruno and OpenAPI exports.
+* `scriptruntime`, `scriptexec`, `scripthelpers`: Run JavaScript in the Goja
+  VM. `scriptexec/prelude.js` adds the `pm`, `bru`, `test` and `expect`
+  compatibility layer used by imported scripts.
+* `templating`: Dynamic values (`{{$uuid}}`) and references to earlier
+  responses (`{{login.response.body.token}}`).
 * `httpclientlogic`: Core HTTP client logic with a timing breakdown (DNS,
   TCP, TLS, TTFB, content transfer).
 * `loadtest`, `loadtestbridge`, `loadtestpayload`, `loadtestrunlogic`: Load
   testing engine with RPS limiting, adaptive spawn rates, and failure-rate
   monitoring.
 * `secretvaultlogic`: Encrypted secret storage backed by the OS keyring.
-* `cli`: CLI mode argument parsing and command execution (`rawrequest run`,
-  `rawrequest load`, `rawrequest mcp`).
 * `mcp`: MCP server implementation exposing tools to AI assistants.
 * `mockserver`: Local stateful mock server (with embedded SQLite) described in
   the [README.md](../README.md).
 
-### Generated Go Code
+### Parsing: One Grammar, Two Implementations
 
-`internal/app/script_cleaner_generated.go` is **generated, not hand-written**.
-It is produced by `scripts/generate_script_cleaner.go` via the `go:generate`
-directive at the top of `internal/app/app.go`:
+The editor needs positions and results on every keystroke, so the grammar
+exists twice: `internal/cli/parser.go` (which executes files) and
+`frontend/src/app/services/parser/parse-http-file.ts`. Both must pass the files
+in `testdata/http-corpus/`. When changing the grammar, change both, add a case
+there, and rewrite the expected results with
+`go test ./internal/cli -run Corpus -update`.
 
-```go
-//go:generate go run ../../scripts/generate_script_cleaner.go
-```
-
-Run `go generate ./...` from the repo root after changing the generator, and
-commit the regenerated file. Do not hand-edit
-`script_cleaner_generated.go` — it carries a `DO NOT EDIT` header.
+Run buttons, the outline and highlighting use `locateRequests()` from the same
+TypeScript parser. Do not detect requests in any other way: requests are run by
+their index, so a second opinion about where they start runs the wrong one.
 
 ### Request Flow
 
-1. Frontend sends `.http` content and selected requests to
-   `App.ExecuteRequests()`.
-2. `parsehttp.Parse()` extracts requests, variables, environments, and
-   scripts.
-3. `requestchain.Execute()` runs requests in dependency order.
-4. For each request:
-   * Pre-script executes (`< { }` block).
-   * Template variables are resolved (`{{...}}`).
-   * The HTTP request is sent via `httpclientlogic`.
-   * The response is parsed by `responseparse`.
-   * Post-script executes (`> { }` block) with response data available.
-   * Variables are updated and stored in `responseStore[requestName]`.
-5. Results are returned to the frontend as JSON.
+1. The frontend sends the `.http` text and the indexes to run
+   (`run-payload.ts`) to the backend service.
+2. `cli.ParseHttpFile` parses it, and `requestchain` puts dependencies first.
+3. For each request, the `cli.Runner`:
+   * skips it if a dependency failed, including by a failed assertion;
+   * runs the pre-script, then resolves the placeholders;
+   * refuses to send if a placeholder in the URL, a header or a directive has
+     no value (an unresolved placeholder in the body only gives a warning);
+   * sends it through `engine`, then runs the post-script.
+4. Each finished step and stream message is emitted as an event, and the
+   complete result is returned as JSON.
+
+Variables resolve in this order: runtime values (`-V`, data rows, `setVar()`,
+MCP `set_variable`), the active environment, then file globals. File and
+environment values may contain further placeholders. Values from scripts,
+responses and secrets are used literally, so a server cannot make RawRequest
+expand a secret.
+
+### Local Service
+
+The desktop app starts `rawrequest service` as a child process. It listens on
+loopback only and requires a per-process bearer token, a loopback `Host`, and
+the app's own `Origin`, so web pages and other users cannot drive it.
 
 ## Frontend Structure (`frontend/`)
 
@@ -120,6 +129,14 @@ commit the regenerated file. Do not hand-edit
   complex behavior (layout, keyboard shortcuts, panel visibility, request
   execution), extract that logic into an `@Injectable` service with its own
   tests.
+* **Workspace:** `features/workspace/` holds the folder sidebar. Its files come
+  from `App.ListWorkspace`; open tabs replace the saved version of their file.
+* **Response panel:** `components/response-panel/` shows one step of a run at a
+  time (body, headers, tests, timing, request sent). `live-session.component`
+  replaces it while a WebSocket or streaming response is open.
+* **Shortcuts:** `logic/app/shortcut-catalog.ts` is the only place to add one.
+  ⌘R is blocked on purpose, because it would reload the window.
+* **Fonts** are bundled; the app loads nothing from the network at startup.
 * **CodeMirror:** Used for `.http` file editing with custom syntax
   highlighting and linting (custom lezer grammars).
 
@@ -209,12 +226,13 @@ This means:
 
 * Requests are separated by `###` (three or more `#`).
 * Directives start with `@`: `@name`, `@depends`, `@timeout`, `@load`,
-  `@env.<env>.<var>`.
+  `@env.<env>.<var>`. The full list is in
+  [reference.html](reference.html).
 * Environment variables: `@env.dev.baseUrl = https://api.dev.example.com`.
 * Global variables: `@token = abc123`, or declared in scripts via
   `setVar('token', 'abc123')`.
 * Template syntax: `{{variableName}}`, `{{secret:password}}`,
-  `{{response.login.token}}`.
+  `{{login.response.body.token}}`, `{{$uuid}}`.
 * Pre-scripts: `< { /* JavaScript */ }` (runs before the request).
 * Post-scripts: `> { /* JavaScript */ }` (runs after the request, has access
   to `response`).
@@ -230,7 +248,8 @@ Scripts have access to:
 * `setVar(key, value)`: Set a variable for use in subsequent requests.
 * `assert(condition, message)`: Records a pass/fail result (shown in the
   response panel's Assertions section and logged to the console) and returns
-  the boolean. A failure does not stop the script, so later assertions and
+  the boolean. A failure skips requests that depend on this one, but does not
+  stop the script, so later assertions and
   `setVar()` calls still run. An uncaught script error is recorded as a failed
   assertion. In the CLI, any failed assertion makes `rawrequest run` exit 1;
   results are included as `assertions` in JSON/MCP output.
@@ -264,8 +283,8 @@ directives.
 * Use `@name` to identify requests.
 * Use `@depends` to declare dependencies: `@depends login, getUser`.
 * Dependent requests run sequentially, accessing prior responses via
-  `response.<name>.<path>`.
-* Example: `Authorization: Bearer {{response.login.token}}`.
+  `{{<name>.response.body.<path>}}`, `.headers.<name>` or `.status`.
+* Example: `Authorization: Bearer {{login.response.body.token}}`.
 
 ### Load Testing
 
@@ -284,7 +303,7 @@ directives.
   (`frontend/wailsjs/`, generated — see above).
 * `internal/`: All backend logic (see [Backend Structure](#backend-structure-internal)).
 * `scripts/`: Automation scripts for building, installing, and development
-  (`build.sh`, `dev-build.sh`, `generate_script_cleaner.go`, `install.sh`,
+  (`build.sh`, `dev-build.sh`, `install.sh`,
   `install.ps1`, ...).
 * `docs/`: This architecture doc plus the public docs site source
   (`docs/index.html`, `docs/reference.html`) published via GitHub Pages.

@@ -53,7 +53,7 @@
 .history-detail-modal__method[data-method="DELETE"] {
   border-color: rgba(244, 63, 94, 0.35);
   background: rgba(244, 63, 94, 0.12);
-  color: rgba(251, 113, 133, 0.95);
+  color: var(--rr-error-light);
 }
 
 .history-detail-modal__url {
@@ -164,7 +164,7 @@
 .history-detail-modal__copy[data-state='error'] {
   border-color: rgba(244, 63, 94, 0.35);
   background: rgba(244, 63, 94, 0.12);
-  color: rgba(251, 113, 133, 0.95);
+  color: var(--rr-error-light);
 }
 
 .history-detail-modal__notice {
@@ -284,7 +284,7 @@
 }
 
 .history-detail-modal__status-value--error {
-  color: rgba(251, 113, 133, 0.95);
+  color: var(--rr-error-light);
 }
 
 .history-detail-modal__failbreak {

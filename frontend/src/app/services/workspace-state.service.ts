@@ -1,9 +1,10 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import type { FileTab, HistoryItem } from '../models/http.models';
-import { generateFileId, normalizeFileTab } from '../utils/file-tab-utils';
-import { WorkspaceFacadeService } from './workspace-facade.service';
+import { generateFileId, isFileDirty, normalizeFileTab } from '../utils/file-tab-utils';
+import { WorkspaceFacadeService, type ImportCollectionResult, type ImportSource, type OpenFileResult } from './workspace-facade.service';
 import { HttpService } from './http.service';
 import { HistoryStoreService } from './history-store.service';
+import { ConfirmDialogService } from './confirm-dialog.service';
 import { APP_BRIDGE } from './app-bridge.contract';
 import { EventTransportService } from './event-transport.service';
 import { SecretService } from './secret.service';
@@ -12,6 +13,7 @@ import {
   deriveAppStateFromWorkspaceUpdate,
 } from '../logic/app/workspace-update.logic';
 import { decideHistorySyncForWorkspaceState } from '../logic/app/history-sync.logic';
+import { pruneSessionVariables } from './request-manager/request-manager.logic';
 import { isFileContentFunctionallyEqual } from './workspace-state.normalize';
 
 /**
@@ -24,6 +26,7 @@ export class WorkspaceStateService {
   private readonly workspace = inject(WorkspaceFacadeService);
   private readonly httpService = inject(HttpService);
   private readonly historyStore = inject(HistoryStoreService);
+  private readonly confirm = inject(ConfirmDialogService);
   private readonly appBridge = inject(APP_BRIDGE);
   private readonly events = inject(EventTransportService);
   private readonly secretService = inject(SecretService);
@@ -87,35 +90,47 @@ export class WorkspaceStateService {
       return;
     }
 
-    const isDirty = file.savedContent !== undefined && file.content !== file.savedContent;
+    const isDirty = isFileDirty(file);
 
-    let shouldReload = false;
-    if (isDirty) {
-      shouldReload = confirm(
-        `The file "${file.name || 'Untitled'}" has been modified externally, but you have unsaved changes in RawRequest.\n\nDo you want to reload it and discard your unsaved changes?`
-      );
-    } else {
+    if (!isDirty) {
       // Silent auto-reload!
-      shouldReload = true;
+      this.reloadFileFromDisk(filePath, newContent);
+      return;
     }
 
-    if (shouldReload) {
-      const updated = this.workspace.updateFileContent(
-        this.files(),
-        index,
-        newContent,
-      );
+    // The user has unsaved changes: ask in-app instead of a native confirm().
+    void this.confirm
+      .ask({
+        title: 'File changed on disk',
+        message: `"${file.name || 'Untitled'}" was modified by another program, but you have unsaved changes in RawRequest.`,
+        detail: filePath,
+        confirmLabel: 'Reload from disk',
+        cancelLabel: 'Keep my changes',
+        danger: true,
+      })
+      .then((result) => {
+        if (result === 'confirm') {
+          this.reloadFileFromDisk(filePath, newContent);
+        }
+      });
+  }
 
-      const updatedFiles = [...updated.files];
-      updatedFiles[index] = {
-        ...updatedFiles[index],
-        savedContent: newContent
-      };
+  private reloadFileFromDisk(filePath: string, newContent: string): void {
+    const files = this.files();
+    const index = files.findIndex((f) => f.filePath === filePath);
+    if (index === -1) return;
 
-      this.files.set(updatedFiles);
-      if (index === this.currentFileIndex()) {
-        this.currentEnv.set(updated.currentEnv || '');
-      }
+    const updated = this.workspace.updateFileContent(files, index, newContent);
+
+    const updatedFiles = [...updated.files];
+    updatedFiles[index] = {
+      ...updatedFiles[index],
+      savedContent: newContent
+    };
+
+    this.files.set(updatedFiles);
+    if (index === this.currentFileIndex()) {
+      this.currentEnv.set(updated.currentEnv || '');
     }
   }
 
@@ -190,6 +205,22 @@ export class WorkspaceStateService {
     if (!this.tabsLocked()) return false;
     this.toast.info('Tabs are locked while a request is running. Press Esc to cancel.');
     return true;
+  }
+
+  /** Per-tab dirty flags (true = unsaved changes). */
+  readonly dirtyTabs = computed<boolean[]>(() => this.files().map((f) => isFileDirty(f)));
+
+  /** True when any open tab has unsaved changes. */
+  readonly hasUnsavedChanges = computed(() => this.files().some((f) => isFileDirty(f)));
+
+  /** Delete stored history for the current file (disk + cache + UI). */
+  async clearCurrentFileHistory(): Promise<void> {
+    const file = this.getCurrentFile();
+    if (!file || file.id === 'empty') return;
+    await this.historyStore.clearFor(file.id, file.filePath);
+    if (this.files()[this.currentFileIndex()]?.id === file.id) {
+      this.history.set([]);
+    }
   }
 
   // --- State mutations ---
@@ -310,8 +341,24 @@ export class WorkspaceStateService {
       this.currentFileIndex(),
       content,
     );
-    this.files.set(updated.files);
+    this.files.set(this.keepSessionVariables(updated.files, this.currentFileIndex()));
     this.currentEnv.set(updated.currentEnv || '');
+  }
+
+  private keepSessionVariables(files: FileTab[], index: number): FileTab[] {
+    const before = this.files()[index];
+    const after = files[index];
+    if (!before?.sessionVariables || !after) return files;
+    const next = [...files];
+    next[index] = { ...after, sessionVariables: pruneSessionVariables(before, after) };
+    return next;
+  }
+
+  /** Forget values captured by scripts, plus cookies and OAuth tokens. */
+  async clearSession(): Promise<void> {
+    const file = this.getCurrentFile();
+    await this.httpService.clearSession(file);
+    this.files.update((files) => files.map((f) => (f.id === file.id ? { ...f, sessionVariables: {} } : f)));
   }
 
   /** Immediately update raw content without parsing (used before debounced parse). */
@@ -378,9 +425,17 @@ export class WorkspaceStateService {
   /** Open file(s) from disk via native dialog. Returns true if files were opened. */
   async openFilesFromDisk(): Promise<boolean> {
     if (this.rejectIfTabsLocked()) return false;
-    const results = await this.workspace.openFilesFromDisk(
-      this.LAST_SESSION_KEY, this.files(),
-    );
+    return this.showOpened(await this.workspace.openFilesFromDisk(this.LAST_SESSION_KEY, this.files()));
+  }
+
+  /** Opens a file by path, or switches to its tab. */
+  async openPath(path: string): Promise<boolean> {
+    if (this.getCurrentFile().filePath === path) return true;
+    if (this.rejectIfTabsLocked()) return false;
+    return this.showOpened(await this.workspace.openPaths(this.LAST_SESSION_KEY, this.files(), [path]));
+  }
+
+  private showOpened(results: OpenFileResult[]): boolean {
     if (!results.length) return false;
 
     const lastResult = results[results.length - 1];
@@ -392,18 +447,18 @@ export class WorkspaceStateService {
     return true;
   }
 
-  /** Import a Postman or Bruno collection from disk. Returns count of imported files, or 0. */
-  async importCollection(type: 'postman' | 'bruno'): Promise<number> {
-    if (this.rejectIfTabsLocked()) return 0;
+  /** Imports collections from other API clients. Null when nothing was imported. */
+  async importCollection(source: ImportSource): Promise<Pick<ImportCollectionResult, 'count' | 'warnings'> | null> {
+    if (this.rejectIfTabsLocked()) return null;
     const result = await this.workspace.importCollectionFromDisk(
-      this.LAST_SESSION_KEY, this.files(), type,
+      this.LAST_SESSION_KEY, this.files(), source,
     );
-    if (!result) return 0;
+    if (!result) return null;
 
     this.applyState(result.state);
     this.history.set([]);
     this.loadHistoryForFile(result.state.activeFileId || undefined);
-    return result.count;
+    return { count: result.count, warnings: result.warnings };
   }
 
   /** Open/upsert the examples tab. */

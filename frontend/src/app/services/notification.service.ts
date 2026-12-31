@@ -63,7 +63,7 @@ export class NotificationService {
     durationMs: number
   ): Promise<void> {
     const name = requestName || 'Request';
-    const statusEmoji = status >= 200 && status < 300 ? '✓' : '✗';
+    const statusEmoji = status === 101 || (status >= 200 && status < 300) ? '✓' : '✗';
     const title = `${statusEmoji} ${name} Complete`;
     const message = `Status: ${status} • ${this.formatDuration(durationMs)}`;
 

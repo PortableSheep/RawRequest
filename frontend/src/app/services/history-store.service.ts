@@ -42,4 +42,10 @@ export class HistoryStoreService {
     }
     return await this.load(fileId, filePath);
   }
+
+  /** Delete stored history for a file (disk + cache). */
+  async clearFor(fileId: string, filePath?: string): Promise<void> {
+    await this.http.clearHistory(fileId, filePath);
+    this.cache.set(fileId, []);
+  }
 }

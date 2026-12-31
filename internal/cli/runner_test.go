@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	sh "rawrequest/internal/scripthelpers"
 	"strings"
 	"testing"
 	"time"
@@ -236,23 +237,108 @@ func (f secretResolverFunc) GetSecret(env, key string) (string, error) {
 	return f(env, key)
 }
 
-// TestResolveForTest_VariablesTakePrecedenceOverEnvVars is a characterization
-// test locking in the runner's documented resolution order: global/session
-// variables win over a same-named environment-profile variable set via
-// SetEnvVars. MCP's handler now delegates to SetEnvVars specifically so it
-// shares this precedence instead of reimplementing its own (previously
-// divergent) merge order.
-func TestResolveForTest_VariablesTakePrecedenceOverEnvVars(t *testing.T) {
-	runner := NewRunner(&Options{
-		Variables: map[string]string{"apiKey": "fileValue"},
-	}, "test")
-	runner.SetEnvVars(map[string]string{"apiKey": "envValue", "onlyInEnv": "envOnly"})
-
-	if got := runner.ResolveForTest("key={{apiKey}}"); got != "key=fileValue" {
-		t.Fatalf("expected file/global variable to win, got %q", got)
+func TestVariablePrecedence(t *testing.T) {
+	runner := NewRunner(&Options{Variables: map[string]string{"a": "cli"}, Environment: "dev"}, "test")
+	runner.LoadFile(&ParsedHttpFile{
+		Variables:    map[string]string{"a": "file", "b": "file", "c": "file", "nested": "{{b}}/x"},
+		Environments: map[string]map[string]string{"dev": {"a": "env", "b": "env"}, "prod": {"b": "prod"}},
+	})
+	if got := runner.ResolveForTest("{{a}} {{b}} {{c}} {{nested}} {{env.prod.b}} {{variables.c}}"); got != "cli env file env/x prod file" {
+		t.Fatalf("got %q", got)
 	}
-	if got := runner.ResolveForTest("other={{onlyInEnv}}"); got != "other=envOnly" {
-		t.Fatalf("expected env-only variable to resolve, got %q", got)
+}
+
+// Text that did not come from the user must never be expanded, or a server
+// could read vault secrets by returning a placeholder.
+func TestUntrustedValuesAreNotExpanded(t *testing.T) {
+	runner := NewRunner(&Options{Variables: map[string]string{}}, "test")
+	runner.SetSecretResolver(staticSecrets{"k": "hunter22"})
+	runner.setFromScript("s", "{{secret:k}}")
+	responses := map[string]map[string]interface{}{"login": {"status": 200, "body": `{"x":"{{secret:k}}"}`}}
+	if got := runner.resolve("{{s}} {{login.response.body.x}} {{secret:k}}", responses); got != "{{secret:k}} {{secret:k}} hunter22" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+type staticSecrets map[string]string
+
+func (s staticSecrets) GetSecret(_, key string) (string, error) {
+	if v, ok := s[key]; ok {
+		return v, nil
+	}
+	return "", os.ErrNotExist
+}
+
+func TestUnresolvedVariablesStopTheRequest(t *testing.T) {
+	sent := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { sent++ }))
+	defer srv.Close()
+	runner := NewRunner(&Options{}, "test")
+	res := runner.ExecuteRequest(Request{Method: "GET", URL: srv.URL, Headers: map[string]string{"X": "{{nope}}"}})
+	if sent != 0 || !strings.Contains(res.Error, "{{nope}}") {
+		t.Fatalf("sent=%d error=%q", sent, res.Error)
+	}
+	res = runner.ExecuteRequest(Request{Method: "POST", URL: srv.URL, Body: "Hi {{name}}"})
+	if sent != 1 || len(res.Warnings) != 1 {
+		t.Fatalf("sent=%d warnings=%v", sent, res.Warnings)
+	}
+}
+
+func TestRunawayScriptIsStopped(t *testing.T) {
+	runner := NewRunner(&Options{Timeout: 5}, "test")
+	runner.scriptTimeout = 100 * time.Millisecond
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	start := time.Now()
+	res := runner.ExecuteRequest(Request{Method: "GET", URL: srv.URL, PostScript: "while (true) {}"})
+	if time.Since(start) > 3*time.Second || len(res.ScriptLogs) == 0 {
+		t.Fatalf("took %s, logs %v", time.Since(start), res.ScriptLogs)
+	}
+}
+
+func TestChainSkipsAfterFailedAssertionAndMissingDependency(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"id":[7]}`)) }))
+	defer srv.Close()
+	parsed := ParseHttpFile("### a\n@name a\nGET " + srv.URL + "\n\n> {\n  assert(false, 'no');\n}\n### b\n@name b\n@depends a\nGET " + srv.URL +
+		"\n### c\n@name c\n@depends gone\nGET " + srv.URL + "\n### ok\n@name ok\nGET " + srv.URL + "\n### d\n@name d\n@depends ok, ok2\nGET " + srv.URL + "?id={{ok.response.body.id[0]}}\n### ok2\n@name ok2\nGET " + srv.URL)
+	results, err := RunSelected(parsed, NewRunner(&Options{Timeout: 5}, "test"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]ResponseResult{}
+	for _, r := range results {
+		by[r.RequestName] = r
+	}
+	if !by["b"].Skipped || !strings.Contains(by["c"].Error, "gone") {
+		t.Errorf("b=%+v c=%+v", by["b"], by["c"])
+	}
+	if by["d"].Status != 200 || !strings.HasSuffix(by["d"].URL, "?id=7") {
+		t.Errorf("d=%+v", by["d"])
+	}
+}
+
+func TestCompatibilityScripts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-A", "1")
+		_, _ = w.Write([]byte(`{"id":7,"tags":["x"]}`))
+	}))
+	defer srv.Close()
+	runner := NewRunner(&Options{Timeout: 5}, "test")
+	res := runner.ExecuteRequest(Request{Method: "GET", URL: srv.URL, PostScript: `
+pm.test('postman', () => {
+  pm.response.to.have.status(200);
+  pm.expect(pm.response.json().tags).to.include('x').and.to.have.lengthOf(1);
+  pm.expect(pm.response.headers.get('x-a')).to.eql('1');
+  pm.environment.set('id', pm.response.json().id);
+});
+test('bruno', function () { expect(res.getStatus()).to.equal(200); expect(res.body.id).to.not.equal(8); });
+client.test('jetbrains', () => client.assert(response.status === 200, 'status'));
+pm.test('fails', () => pm.expect(1).to.be.above(2));`})
+	if len(res.Assertions) != 4 || res.FailedAssertions() != 1 || res.Assertions[3].Passed {
+		t.Fatalf("assertions %+v logs %+v", res.Assertions, res.ScriptLogs)
+	}
+	if got := runner.ScriptVariables()["id"]; got != "7" {
+		t.Fatalf("id = %q", got)
 	}
 }
 
@@ -322,9 +408,9 @@ func TestCleanScript(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := cleanScript(tt.input)
+			got := sh.CleanScript(tt.input)
 			if got != tt.expected {
-				t.Errorf("cleanScript(%q) = %q, want %q", tt.input, got, tt.expected)
+				t.Errorf("CleanScript(%q) = %q, want %q", tt.input, got, tt.expected)
 			}
 		})
 	}

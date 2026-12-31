@@ -2,56 +2,47 @@ package app
 
 import (
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
 	"strings"
 	"time"
+
+	"rawrequest/internal/cli"
 )
 
-const defaultServiceBaseURL = "http://127.0.0.1:7345"
+// ServiceConnection tells the frontend how to reach the local service.
+type ServiceConnection struct {
+	BaseURL string `json:"baseUrl"`
+	Token   string `json:"token"`
+}
 
-// EnsureServiceRunning starts the local service process when needed and blocks
-// until it is healthy, or returns an error if startup fails.
-func (a *App) EnsureServiceRunning(baseURL string) error {
-	normalizedBaseURL, addr, err := normalizeServiceEndpoint(baseURL)
+// EnsureServiceRunning starts the local service when needed and blocks until
+// it is healthy. The returned address can differ from the requested one when
+// that port is taken.
+func (a *App) EnsureServiceRunning(baseURL string) (ServiceConnection, error) {
+	addr, err := serviceAddress(baseURL)
 	if err != nil {
-		return err
+		return ServiceConnection{}, err
 	}
+	a.serviceMu.Lock()
+	defer a.serviceMu.Unlock()
 
-	if isServiceHealthy(normalizedBaseURL, 750*time.Millisecond) {
-		return nil
+	running := cli.ServiceClient{BaseURL: a.service.BaseURL, Token: a.service.Token}
+	if running.Token != "" && running.Healthy(750*time.Millisecond) {
+		return a.service, nil
 	}
-
-	exePath, err := os.Executable()
+	client, err := cli.StartService(addr)
 	if err != nil {
-		return fmt.Errorf("cannot determine executable path: %w", err)
+		return ServiceConnection{}, err
 	}
-
-	cmd := exec.Command(exePath, "service", "--addr", addr)
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("failed to start service process: %w", err)
-	}
-
-	servicePID := cmd.Process.Pid
-	a.managedService.Set(servicePID)
-
-	go func(pid int) {
-		_ = cmd.Wait()
+	pid := client.PID()
+	a.managedService.Set(pid)
+	go func() {
+		client.Wait()
 		a.managedService.ClearIfMatch(pid)
-	}(servicePID)
-
-	if waitForServiceHealth(normalizedBaseURL, 8*time.Second) {
-		return nil
-	}
-
-	_ = a.stopManagedService()
-	return fmt.Errorf("service startup failed at %s", normalizedBaseURL)
+	}()
+	a.service = ServiceConnection{BaseURL: client.BaseURL, Token: client.Token}
+	return a.service, nil
 }
 
 // stopManagedService stops the currently owned service process, if any. It
@@ -62,50 +53,26 @@ func (a *App) stopManagedService() error {
 	return a.managedService.Stop()
 }
 
-func normalizeServiceEndpoint(raw string) (baseURL string, addr string, err error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		trimmed = defaultServiceBaseURL
+// serviceAddress extracts host:port from a base URL. Only loopback addresses
+// are accepted: the app never exposes its own service to the network.
+func serviceAddress(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return defaultServiceAddr, nil
 	}
-
-	parsed, err := url.Parse(trimmed)
+	parsed, err := url.Parse(raw)
 	if err != nil {
-		return "", "", fmt.Errorf("invalid service URL: %w", err)
-	}
-	if parsed.Scheme == "" {
-		parsed.Scheme = "http"
+		return "", fmt.Errorf("invalid service URL: %w", err)
 	}
 	if parsed.Host == "" {
-		return "", "", fmt.Errorf("service URL missing host")
+		return "", fmt.Errorf("service URL missing host")
 	}
-
-	host := parsed.Hostname()
+	if !isLoopbackHost(parsed.Host) {
+		return "", fmt.Errorf("service URL must be on this computer, got %s", parsed.Host)
+	}
 	port := parsed.Port()
 	if port == "" {
 		port = "7345"
 	}
-	addr = net.JoinHostPort(host, port)
-	baseURL = fmt.Sprintf("%s://%s", parsed.Scheme, addr)
-	return baseURL, addr, nil
-}
-
-func isServiceHealthy(baseURL string, timeout time.Duration) bool {
-	client := &http.Client{Timeout: timeout}
-	resp, err := client.Get(baseURL + "/v1/health")
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
-}
-
-func waitForServiceHealth(baseURL string, maxWait time.Duration) bool {
-	deadline := time.Now().Add(maxWait)
-	for time.Now().Before(deadline) {
-		if isServiceHealthy(baseURL, 500*time.Millisecond) {
-			return true
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	return false
+	return net.JoinHostPort(parsed.Hostname(), port), nil
 }

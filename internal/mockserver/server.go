@@ -5,11 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	sh "rawrequest/internal/scripthelpers"
 
 	"github.com/dop251/goja"
 	_ "modernc.org/sqlite"
@@ -48,6 +53,18 @@ func broadcastLog(level, source, format string, args ...interface{}) {
 		cleanMsg := strings.TrimRight(msg, "\r\n")
 		LogListener(level, source, cleanMsg)
 	}
+}
+
+// BindHost is the address to listen on. Loopback by default, so mocks and
+// their database are not reachable from the network.
+var BindHost = "127.0.0.1"
+
+const scriptTimeout = 30 * time.Second
+
+// limitScript interrupts vm if it runs too long; call the result when done.
+func limitScript(vm *goja.Runtime) func() {
+	timer := time.AfterFunc(scriptTimeout, func() { vm.Interrupt("script stopped after " + scriptTimeout.String()) })
+	return func() { timer.Stop() }
 }
 
 // StopMockServer stops the running mock server instance if active
@@ -101,7 +118,6 @@ func StartMockServer(file string, port int, dbPath string, requests []MockReques
 		}
 	}
 
-
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		reqPath := r.URL.Path
 		reqMethod := strings.ToUpper(r.Method)
@@ -126,8 +142,8 @@ func StartMockServer(file string, port int, dbPath string, requests []MockReques
 
 		if matchedRoute == nil {
 			broadcastLog("warn", "mockserver", "[Mock Server] 404 Not Found: %s %s\n", reqMethod, reqPath)
-			w.WriteHeader(http.StatusNotFound)
 			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error": "Resource not matched by any mock endpoint in .http file"}`))
 			return
 		}
@@ -150,22 +166,24 @@ func StartMockServer(file string, port int, dbPath string, requests []MockReques
 		}
 	}
 
-	addr := fmt.Sprintf(":%d", port)
+	addr := net.JoinHostPort(BindHost, strconv.Itoa(port))
 
 	serverMu.Lock()
 	if activeServer != nil {
 		serverMu.Unlock()
 		return fmt.Errorf("a mock server is already running")
 	}
-	activeServer = &http.Server{
-		Addr:    addr,
-		Handler: http.HandlerFunc(handler),
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           http.HandlerFunc(handler),
+		ReadHeaderTimeout: 10 * time.Second,
 	}
+	activeServer = server
 	serverMu.Unlock()
 
-	broadcastLog("info", "mockserver", "[Mock Server] Ready! Listening on http://localhost%s\n", addr)
-	
-	err := activeServer.ListenAndServe()
+	broadcastLog("info", "mockserver", "[Mock Server] Ready! Listening on http://localhost:%d (%s)\n", port, addr)
+
+	err := server.ListenAndServe()
 
 	serverMu.Lock()
 	activeServer = nil
@@ -238,7 +256,9 @@ func compileRoute(req MockRequest) Route {
 func executeFallbackMock(w http.ResponseWriter, r *http.Request, route *Route, params map[string]string, reqBody []byte) {
 	// Set Headers defined in request as starting headers
 	for k, v := range route.Request.Headers {
-		w.Header().Set(k, v)
+		for _, one := range strings.Split(v, "\n") {
+			w.Header().Add(k, one)
+		}
 	}
 
 	// Dynamic placeholder interpolation in body
@@ -328,10 +348,10 @@ func executeMockScript(w http.ResponseWriter, r *http.Request, route *Route, par
 	// Combine and clean PreScript and PostScript
 	script := ""
 	if route.Request.PreScript != "" {
-		script += cleanScript(route.Request.PreScript) + "\n"
+		script += sh.CleanScript(route.Request.PreScript) + "\n"
 	}
 	if route.Request.PostScript != "" {
-		script += cleanScript(route.Request.PostScript) + "\n"
+		script += sh.CleanScript(route.Request.PostScript) + "\n"
 	}
 
 	// Wrap execution in a nice enclosure that safely injects request and response
@@ -343,6 +363,7 @@ func executeMockScript(w http.ResponseWriter, r *http.Request, route *Route, par
 		script,
 	)
 
+	defer limitScript(vm)()
 	_, err := vm.RunString(wrappedScript)
 	if err != nil {
 		broadcastLog("error", "console", "[Mock Script Error] Runtime Exception: %v\n", err)
@@ -542,43 +563,6 @@ func createDbObject(vm *goja.Runtime, db *sql.DB) *goja.Object {
 	return dbObj
 }
 
-// cleanScript strips script block markers (< { ... } or > { ... }).
-func cleanScript(script string) string {
-	lines := strings.Split(script, "\n")
-	lines = trimScriptEdges(lines)
-	if len(lines) == 0 {
-		return ""
-	}
-	first := strings.TrimSpace(lines[0])
-	if !strings.HasPrefix(first, "<") && !strings.HasPrefix(first, ">") {
-		return script
-	}
-	
-	lines = lines[1:]
-	lines = trimScriptEdges(lines)
-	if len(lines) == 0 {
-		return ""
-	}
-	if strings.TrimSpace(lines[len(lines)-1]) == "}" {
-		lines = lines[:len(lines)-1]
-	}
-	lines = trimScriptEdges(lines)
-	if len(lines) == 0 {
-		return ""
-	}
-	return strings.Join(lines, "\n")
-}
-
-func trimScriptEdges(lines []string) []string {
-	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
-		lines = lines[1:]
-	}
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
-	}
-	return lines
-}
-
 func executeMockInitScript(req MockRequest, db *sql.DB) {
 	vm := goja.New()
 
@@ -606,12 +590,13 @@ func executeMockInitScript(req MockRequest, db *sql.DB) {
 	// Combine and clean PreScript and PostScript
 	script := ""
 	if req.PreScript != "" {
-		script += cleanScript(req.PreScript) + "\n"
+		script += sh.CleanScript(req.PreScript) + "\n"
 	}
 	if req.PostScript != "" {
-		script += cleanScript(req.PostScript) + "\n"
+		script += sh.CleanScript(req.PostScript) + "\n"
 	}
 
+	defer limitScript(vm)()
 	_, err := vm.RunString(script)
 	if err != nil {
 		broadcastLog("error", "console", "[Mock Init Error] Runtime Exception: %v\n", err)
@@ -619,4 +604,3 @@ func executeMockInitScript(req MockRequest, db *sql.DB) {
 		broadcastLog("info", "mockserver", "[Mock Server] Database initialization script completed successfully.\n")
 	}
 }
-

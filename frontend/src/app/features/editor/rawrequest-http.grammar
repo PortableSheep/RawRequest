@@ -23,7 +23,7 @@ RequestLine { AnnotationLine | HeaderLine | BodyLine | BlankLine }
   AnnotationLine { $[ \t]* "@" ![\n]* "\n"? }
 
   // HTTP methods
-  MethodLine { $[ \t]* ("GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD" | "OPTIONS") ![\n]* "\n"? }
+  MethodLine { $[ \t]* ("GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD" | "OPTIONS" | "TRACE" | "CONNECT" | "GRAPHQL" | "WEBSOCKET" | "WS" | "GRPC") $[ \t] ![\n]* "\n"? }
 
   // Header: Key: value
   HeaderLine { $[ \t]* $[A-Za-z0-9_] $[A-Za-z0-9_-]* ":" ![\n]* "\n"? }

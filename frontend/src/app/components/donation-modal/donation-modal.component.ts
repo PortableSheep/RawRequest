@@ -23,7 +23,6 @@ export class DonationModalComponent {
   customAmount = 10;
 
   onClose = output<void>();
-  onDonate = output<number>();
 
   @HostListener("document:keydown.escape")
   handleEscape(): void {

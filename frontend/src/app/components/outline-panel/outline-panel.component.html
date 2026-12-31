@@ -39,21 +39,37 @@
         </div>
       }
       @for (entry of group.entries; track entry.requestIndex) {
-        <button class="outline-entry"
-                [class.outline-entry--active]="reqExec.pendingRequestIndex === entry.requestIndex"
-                [class.outline-entry--grouped]="!!group.name"
-                (click)="selectRequest(entry.requestIndex)"
-                type="button">
-          <span class="outline-entry__method" [attr.data-method]="entry.method">{{ entry.method }}</span>
-          <div class="outline-entry-details" style="display: flex; flex-direction: column; overflow: hidden; flex: 1; text-align: left;">
-            @if (entry.label && entry.label !== entry.url && entry.label !== '(unnamed)') {
-              <span class="outline-entry__label" [title]="entry.label" style="font-weight: 500; font-size: 13px; color: var(--rr-text); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">{{ entry.label }}</span>
-              <span class="outline-entry__url" [title]="entry.url" style="font-size: 11px; color: var(--rr-text-secondary); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin-top: 1px;">{{ entry.url }}</span>
+        <div class="outline-entry"
+             [class.outline-entry--active]="reqExec.pendingRequestIndex === entry.requestIndex"
+             [class.outline-entry--grouped]="!!group.name">
+          <button class="outline-entry__main"
+                  (click)="selectRequest(entry.requestIndex)"
+                  type="button"
+                  [title]="'Jump to ' + (entry.label || entry.url)">
+            <span class="outline-entry__method" [attr.data-method]="entry.method">{{ entry.method }}</span>
+            <div class="outline-entry-details" style="display: flex; flex-direction: column; overflow: hidden; flex: 1; text-align: left;">
+              @if (entry.label && entry.label !== entry.url && entry.label !== '(unnamed)') {
+                <span class="outline-entry__label" [title]="entry.label" style="font-weight: 500; font-size: 13px; color: var(--rr-text); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">{{ entry.label }}</span>
+                <span class="outline-entry__url" [title]="entry.url" style="font-size: 11px; color: var(--rr-text-secondary); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin-top: 1px;">{{ entry.url }}</span>
+              } @else {
+                <span class="outline-entry__label" [title]="entry.url" style="font-size: 12px; color: var(--rr-text); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">{{ entry.url }}</span>
+              }
+            </div>
+          </button>
+          <button
+            class="outline-entry__run rr-icon-btn"
+            type="button"
+            [disabled]="reqExec.isRequestRunning"
+            [title]="isRunning(entry.requestIndex) ? 'Running…' : 'Run request'"
+            [attr.aria-label]="'Run ' + (entry.label || entry.url)"
+            (click)="runRequest(entry.requestIndex, $event)">
+            @if (isRunning(entry.requestIndex)) {
+              <svg class="outline-entry__spinner" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>
             } @else {
-              <span class="outline-entry__label" [title]="entry.url" style="font-size: 12px; color: var(--rr-text); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">{{ entry.url }}</span>
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
             }
-          </div>
-        </button>
+          </button>
+        </div>
       }
     } @empty {
       <div class="outline-empty">

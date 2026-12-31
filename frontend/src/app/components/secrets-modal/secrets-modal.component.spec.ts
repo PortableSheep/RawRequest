@@ -37,6 +37,7 @@ function createMockToastService() {
 function createMockPanelVisibilityService() {
   return {
     showSecretsModal: signal(false),
+    secretDraftKey: signal(''),
     openSecretsModal: vi.fn(),
   };
 }

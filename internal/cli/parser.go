@@ -5,375 +5,463 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"rawrequest/internal/engine"
+	sh "rawrequest/internal/scripthelpers"
 )
+
+// The grammar implemented here is mirrored by the editor's parser in
+// frontend/src/app/services/parser/parse-http-file.ts. Both are held to
+// testdata/http-corpus; change them together and add a case there.
 
 // ParsedHttpFile represents a parsed .http file
 type ParsedHttpFile struct {
 	Requests     []Request
 	Environments map[string]map[string]string
 	Variables    map[string]string
+	Groups       []string
+	DisplayName  string
 }
 
 // Request represents an HTTP request from the file
 type Request struct {
-	Name       string
-	Method     string
-	URL        string
-	Headers    map[string]string
-	Body       string
-	PreScript  string
-	PostScript string
-	Group      string
-	Depends    string
-	Timeout    int
-	LoadConfig map[string]any
-	IsMock     bool
+	Name       string            `json:"name,omitempty"`
+	Title      string            `json:"title,omitempty"` // "### title", for display only
+	Method     string            `json:"method"`
+	URL        string            `json:"url"`
+	Headers    map[string]string `json:"headers"` // repeats are joined with "\n"
+	Body       string            `json:"body,omitempty"`
+	PreScript  string            `json:"preScript,omitempty"`
+	PostScript string            `json:"postScript,omitempty"`
+	Group      string            `json:"group,omitempty"`
+	Depends    string            `json:"depends,omitempty"`
+	Timeout    int               `json:"-"` // milliseconds; mirrors Options.Timeout
+	LoadConfig map[string]any    `json:"loadTest,omitempty"`
+	IsMock     bool              `json:"isMock,omitempty"`
+	NoHistory  bool              `json:"noHistory,omitempty"`
+	Options    engine.Options    `json:"options"`
 }
 
 var (
-	envVarRegex    = regexp.MustCompile(`^@env\.(\w+)\.(\w+)\s*(?:=|\s+)\s*(.+)$`)
-	globalVarRegex = regexp.MustCompile(`^@(\w+)\s*=?\s*(.*)$`)
-	methodRegex    = regexp.MustCompile(`^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\s+(.+)$`)
-	headerRegex    = regexp.MustCompile(`^([^:]+):\s*(.+)$`)
+	envVarRegex    = regexp.MustCompile(`^@env\.([\w-]+)\.([\w.-]+)\s*(?:=|\s+)\s*(.+)$`)
+	globalVarRegex = regexp.MustCompile(`^@([\w.-]+)\s*=?\s*(.*)$`)
+	assignRegex    = regexp.MustCompile(`^@[\w.-]+\s*=`)
+	methodRegex    = regexp.MustCompile(`(?i)^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE|CONNECT|GRAPHQL|WEBSOCKET|WS|GRPC)\s+(.+)$`)
+	bodyMethodLine = regexp.MustCompile(`^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE|CONNECT|GRAPHQL|WEBSOCKET|WS|GRPC)\s+(https?://|wss?://|grpcs?://|/|\{\{|localhost\b)\S*(\s+HTTP/\S+)?$`)
+	httpVersion    = regexp.MustCompile(`\s+HTTP/\d(\.\d)?$`)
+	headerRegex    = regexp.MustCompile("^([A-Za-z0-9!#$%&'*+.^_`|~-]+)\\s*:\\s*(.*)$")
+	directiveRegex = regexp.MustCompile(`^@(name|depends|group|load|timeout|no-history|no-redirect|no-cookies|no-cookie-jar|insecure|proxy|ca|cert|proto|auth|mock|mockinit)(\s|$)`)
+	commentedName  = regexp.MustCompile(`^(?:#|//)\s*@(name\s+\S|no-redirect\s*$|no-cookie-jar\s*$)`)
+	authToken      = regexp.MustCompile(`(?:\{\{[^}]*\}\}|"[^"]*"|'[^']*'|[^\s"'])+|["']\S*`)
 )
+
+type fileParser struct {
+	lines   []string
+	out     *ParsedHttpFile
+	pending Request
+	current *Request
+	inBody  bool
+	body    []string
+	// Set once the body has text; the first line of it that is no comment.
+	hasBody       bool
+	firstBodyLine string
+}
 
 // ParseHttpFile parses an .http file content and returns structured data
 func ParseHttpFile(content string) *ParsedHttpFile {
-	lines := strings.Split(content, "\n")
-	result := &ParsedHttpFile{
-		Requests:     []Request{},
-		Environments: make(map[string]map[string]string),
-		Variables:    make(map[string]string),
+	p := &fileParser{
+		lines: strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n"),
+		out: &ParsedHttpFile{
+			Requests:     []Request{},
+			Environments: make(map[string]map[string]string),
+			Variables:    make(map[string]string),
+			Groups:       []string{},
+		},
 	}
+	for i := 0; i < len(p.lines); {
+		i += p.step(i)
+	}
+	p.finalize()
+	if n := len(p.out.Requests); p.pending.Group != "" && n > 0 && p.out.Requests[n-1].Group == "" {
+		p.out.Requests[n-1].Group = p.pending.Group // trailing "### group: X"
+	}
+	return p.out
+}
 
-	var currentRequest *Request
-	var requestBody strings.Builder
-	inBody := false
-	inHeaders := false
-	var pendingName, pendingGroup, pendingDepends string
-	pendingTimeout := 0
-	var pendingLoadConfig map[string]any
-	pendingIsMock := false
-	inLoadBlock := false
+// step handles the line at i and returns how many lines it consumed.
+func (p *fileParser) step(i int) int {
+	raw := p.lines[i]
+	line := strings.TrimSpace(raw)
 
-	// Script block tracking
-	inPreScript := false
-	inPostScript := false
-	var preScript, postScript strings.Builder
-	braceDepth := 0
-	braceStarted := false
-	pendingBraceScript := "" // "<" or ">"
+	if isSeparatorLine(line) {
+		p.finalize()
+		p.separator(line)
+		return 1
+	}
+	if script, n := extractScript(p.lines, i); n > 0 {
+		target := p.current
+		if target == nil {
+			target = &p.pending
+		}
+		if line[0] == '<' {
+			target.PreScript = script
+		} else {
+			target.PostScript = script
+		}
+		return n
+	}
+	if p.current != nil && p.inBody {
+		return p.bodyLine(i, raw, line)
+	}
+	if line == "" {
+		p.inBody = p.current != nil
+		return 1
+	}
+	if isComment(line) {
+		if commentedName.MatchString(line) {
+			return p.directive(i, strings.TrimSpace(strings.TrimLeft(line, "#/")))
+		}
+		return 1
+	}
+	if line[0] == '@' {
+		return p.directive(i, line)
+	}
+	if m := methodRegex.FindStringSubmatch(line); m != nil {
+		// One request line per block; a second one directly below is ignored.
+		if p.current == nil {
+			return p.start(i, strings.ToUpper(m[1]), m[2])
+		}
+		if p.current.Method != "MOCKINIT" {
+			return 1
+		}
+	}
+	if p.current == nil {
+		return 1
+	}
+	if m := headerRegex.FindStringSubmatch(line); m != nil {
+		addHeader(p.current.Headers, m[1], m[2])
+		return 1
+	}
+	p.inBody = true
+	return p.bodyLine(i, raw, line)
+}
 
-	finalizeRequest := func() {
-		if currentRequest == nil {
+func (p *fileParser) start(i int, method, target string) int {
+	req := p.pending
+	p.pending = Request{}
+	req.Method = method
+	req.URL = httpVersion.ReplaceAllString(target, "")
+	req.Headers = map[string]string{}
+	p.current = &req
+	p.resetBody()
+	n := 1
+	// Indented lines starting with ? or & continue a long query string.
+	for ; i+n < len(p.lines); n++ {
+		next := p.lines[i+n]
+		t := strings.TrimSpace(next)
+		if t == "" || next[0] != ' ' && next[0] != '\t' || t[0] != '?' && t[0] != '&' {
+			break
+		}
+		req.URL += httpVersion.ReplaceAllString(t, "")
+	}
+	return n
+}
+
+// bodyLine keeps body text verbatim. Only where the text cannot belong to the
+// body (JSON and form bodies never contain bare comments, directives or
+// request lines) are those still interpreted.
+func (p *fileParser) bodyLine(i int, raw, line string) int {
+	noBody := p.current.Method == "GET" || p.current.Method == "HEAD" || p.current.Method == "OPTIONS"
+	empty := !p.hasBody
+	structured := p.structuredBody() || (empty && noBody)
+
+	if structured && bodyMethodLine.MatchString(line) || p.startsNextRequest(i) {
+		p.finalize()
+		return p.step(i)
+	}
+	if structured && isComment(line) {
+		return 1
+	}
+	if (structured || empty) && strings.HasPrefix(line, "@") && p.current.Method != "GRAPHQL" &&
+		(directiveRegex.MatchString(line) || assignRegex.MatchString(line) || envVarRegex.MatchString(line)) {
+		return p.directive(i, line)
+	}
+	p.body = append(p.body, raw)
+	p.hasBody = p.hasBody || line != ""
+	if p.firstBodyLine == "" && !isComment(line) {
+		p.firstBodyLine = line
+	}
+	return 1
+}
+
+// structuredBody reports whether the body so far is JSON or form data.
+func (p *fileParser) structuredBody() bool {
+	if p.current.Method == "GRAPHQL" || p.current.Method == "MOCKINIT" {
+		return false
+	}
+	for k, v := range p.current.Headers {
+		if strings.EqualFold(k, "Content-Type") && strings.Contains(strings.ToLower(v), "x-www-form-urlencoded") {
+			return true
+		}
+	}
+	return p.firstBodyLine != "" && jsonStart(p.firstBodyLine)
+}
+
+func jsonStart(t string) bool {
+	return t[0] == '[' || t[0] == '{' && !strings.HasPrefix(t, "{{")
+}
+
+// startsNextRequest recognises a directive block leading to another request
+// line, so files that omit the ### separator still split correctly.
+func (p *fileParser) startsNextRequest(i int) bool {
+	line := strings.TrimSpace(p.lines[i])
+	if i == 0 || strings.TrimSpace(p.lines[i-1]) != "" || !(strings.HasPrefix(line, "@") || isComment(line)) {
+		return false
+	}
+	directives := false
+	for _, l := range p.lines[i:] {
+		t := strings.TrimSpace(l)
+		switch {
+		case isSeparatorLine(t):
+			return false
+		case t == "" || isComment(t):
+		case t[0] == '@':
+			directives = directives || directiveRegex.MatchString(t)
+		default:
+			return directives && bodyMethodLine.MatchString(t)
+		}
+	}
+	return false
+}
+
+func (p *fileParser) finalize() {
+	if p.current == nil {
+		return
+	}
+	body, onlyComments := p.body, true
+	var code []string
+	for _, l := range body {
+		if t := strings.TrimSpace(l); isComment(t) {
+			continue
+		} else if t != "" {
+			onlyComments = false
+		}
+		code = append(code, l)
+	}
+	if onlyComments {
+		body = nil
+	} else if p.structuredBody() {
+		body = code
+	}
+	p.current.Body = strings.TrimSpace(strings.Join(body, "\n"))
+	p.out.Requests = append(p.out.Requests, *p.current)
+	p.current = nil
+	p.resetBody()
+}
+
+func (p *fileParser) resetBody() {
+	p.inBody, p.body, p.hasBody, p.firstBodyLine = false, nil, false, ""
+}
+
+func (p *fileParser) separator(line string) {
+	meta := strings.TrimSpace(strings.TrimSuffix(strings.TrimLeft(line, "#"), "###"))
+	matched := false
+	for prefix, apply := range map[string]func(string){
+		"name:":    func(v string) { p.pending.Name = v },
+		"depends:": func(v string) { p.pending.Depends = v },
+		"group:":   p.setGroup,
+		"@group":   p.setGroup,
+		"tab:":     func(v string) { p.out.DisplayName = unquote(v) },
+	} {
+		if v, ok := strings.CutPrefix(meta, prefix); ok {
+			apply(strings.TrimSpace(strings.TrimPrefix(v, ":")))
+			matched = true
+		}
+	}
+	if title := strings.TrimSpace(strings.TrimRight(meta, "#")); title != "" && !matched {
+		p.pending.Title = title
+	}
+}
+
+func (p *fileParser) setGroup(name string) {
+	p.pending.Group = name
+	for _, g := range p.out.Groups {
+		if g == name {
 			return
 		}
-		body := strings.TrimSpace(requestBody.String())
-		if body != "" {
-			currentRequest.Body = body
-		}
-		if preScript.Len() > 0 {
-			currentRequest.PreScript = strings.TrimSpace(preScript.String())
-		}
-		if postScript.Len() > 0 {
-			currentRequest.PostScript = strings.TrimSpace(postScript.String())
-		}
-		result.Requests = append(result.Requests, *currentRequest)
-		currentRequest = nil
-		requestBody.Reset()
-		preScript.Reset()
-		postScript.Reset()
-		inBody = false
-		inHeaders = false
-		// Note: Do NOT clear pendingName/pendingGroup/pendingDepends/pendingTimeout/pendingLoadConfig here.
-		// These are metadata for the NEXT request and should only be cleared after
-		// they are applied to a new request.
 	}
+	if name != "" {
+		p.out.Groups = append(p.out.Groups, name)
+	}
+}
 
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-
-		if inLoadBlock {
-			if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "//") {
-				continue
-			}
-			if !methodRegex.MatchString(trimmed) && !strings.HasPrefix(trimmed, "@") && !isSeparatorLine(trimmed) {
-				if config, ok := parseLoadConfigText(trimmed); ok {
-					pendingLoadConfig = mergeLoadConfig(pendingLoadConfig, config)
-					continue
-				}
-			}
-			inLoadBlock = false
+func (p *fileParser) directive(i int, line string) int {
+	if m := envVarRegex.FindStringSubmatch(line); m != nil {
+		if p.out.Environments[m[1]] == nil {
+			p.out.Environments[m[1]] = map[string]string{}
 		}
-
-		// Handle brace script bodies
-		if inPreScript || inPostScript {
-			if inPreScript {
-				preScript.WriteString(line + "\n")
-			} else {
-				postScript.WriteString(line + "\n")
-			}
-			openCount := strings.Count(line, "{")
-			closeCount := strings.Count(line, "}")
-			if openCount > 0 {
-				braceStarted = true
-			}
-			braceDepth += openCount - closeCount
-			if braceStarted && braceDepth <= 0 {
-				inPreScript = false
-				inPostScript = false
-				braceDepth = 0
-				braceStarted = false
-			}
-			continue
-		}
-
-		// Handle pending brace script marker
-		if pendingBraceScript != "" {
-			if strings.HasPrefix(trimmed, "{") {
-				if pendingBraceScript == "<" {
-					inPreScript = true
-					preScript.WriteString(line + "\n")
-				} else {
-					inPostScript = true
-					postScript.WriteString(line + "\n")
-				}
-				pendingBraceScript = ""
-				braceDepth = 0
-				braceStarted = false
-				openCount := strings.Count(line, "{")
-				closeCount := strings.Count(line, "}")
-				if openCount > 0 {
-					braceStarted = true
-				}
-				braceDepth += openCount - closeCount
-				if braceStarted && braceDepth <= 0 {
-					inPreScript = false
-					inPostScript = false
-					braceDepth = 0
-					braceStarted = false
-				}
-				continue
-			}
-			pendingBraceScript = ""
-		}
-
-		// Request separator: ### ... (check before comments since separators start with #)
-		if isSeparatorLine(trimmed) {
-			finalizeRequest()
-			// Parse separator metadata like ### @group:mygroup or ### name: myname
-			meta := strings.TrimPrefix(trimmed, "###")
-			meta = strings.TrimSpace(meta)
-			if strings.HasPrefix(meta, "@group") || strings.HasPrefix(meta, "group:") {
-				if strings.HasPrefix(meta, "@group") {
-					pendingGroup = strings.TrimSpace(strings.TrimPrefix(meta, "@group"))
-				} else {
-					pendingGroup = strings.TrimSpace(strings.TrimPrefix(meta, "group:"))
-				}
-			} else if strings.HasPrefix(meta, "name:") {
-				pendingName = strings.TrimSpace(strings.TrimPrefix(meta, "name:"))
-			}
-			continue
-		}
-
-		// Comments (after separator check)
-		if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "//") {
-			continue
-		}
-
-		// Empty line - transition between headers and body
-		if trimmed == "" {
-			if inHeaders && !inBody {
-				inBody = true
-			} else if inBody {
-				requestBody.WriteString("\n")
-			}
-			continue
-		}
-
-		// Environment variables: @env.envName.varName = value
-		if match := envVarRegex.FindStringSubmatch(trimmed); match != nil {
-			envName := match[1]
-			varName := match[2]
-			value := match[3]
-			if result.Environments[envName] == nil {
-				result.Environments[envName] = make(map[string]string)
-			}
-			result.Environments[envName][varName] = value
-			continue
-		}
-
-		// @tab - file display name, ignore
-		if strings.HasPrefix(trimmed, "@tab ") {
-			continue
-		}
-
-		// @name directive
-		if strings.HasPrefix(trimmed, "@name ") {
-			pendingName = strings.TrimSpace(trimmed[6:])
-			continue
-		}
-
-		// @depends directive
-		if strings.HasPrefix(trimmed, "@depends ") {
-			pendingDepends = strings.TrimSpace(trimmed[9:])
-			continue
-		}
-
-		// @timeout directive
-		if strings.HasPrefix(trimmed, "@timeout ") {
-			if t, err := parseTimeout(strings.TrimSpace(trimmed[9:])); err == nil {
-				pendingTimeout = t
-			}
-			continue
-		}
-
-		// @no-history - ignore for CLI
-		if trimmed == "@no-history" || strings.HasPrefix(trimmed, "@no-history ") {
-			continue
-		}
-
-		// @load - support inline key/value config and block style config on following lines.
-		if trimmed == "@load" {
-			if pendingLoadConfig == nil {
-				pendingLoadConfig = map[string]any{}
-			}
-			inLoadBlock = true
-			continue
-		}
-		if strings.HasPrefix(trimmed, "@load ") {
-			if config, ok := parseLoadConfigText(strings.TrimSpace(trimmed[len("@load"):])); ok {
-				pendingLoadConfig = mergeLoadConfig(pendingLoadConfig, config)
-			}
-			continue
-		}
-
-		// @mockinit directive
-		if trimmed == "@mockinit" || strings.HasPrefix(trimmed, "@mockinit ") {
-			if currentRequest == nil {
-				currentRequest = &Request{
-					Headers: make(map[string]string),
-				}
-			}
-			currentRequest.Name = pendingName
-			currentRequest.Group = pendingGroup
-			currentRequest.IsMock = true
-			currentRequest.Method = "MOCKINIT"
-			currentRequest.URL = "@mockinit"
-			pendingName = ""
-			pendingGroup = ""
-			pendingDepends = ""
-			pendingTimeout = 0
-			pendingLoadConfig = nil
-			pendingIsMock = false
-			continue
-		}
-
-		// @mock directive
-		if trimmed == "@mock" || strings.HasPrefix(trimmed, "@mock ") {
-			pendingIsMock = true
-			continue
-		}
-
-		// Global variables: @varName = value
-		if strings.HasPrefix(trimmed, "@") {
-			if match := globalVarRegex.FindStringSubmatch(trimmed); match != nil {
-				result.Variables[match[1]] = match[2]
-			}
-			continue
-		}
-
-		// Script markers: < or > (standalone or with {)
-		if trimmed == "<" || trimmed == ">" {
-			pendingBraceScript = trimmed
-			inHeaders = false
-			inBody = false
-			continue
-		}
-		if len(trimmed) >= 2 {
-			first := trimmed[0]
-			if (first == '<' || first == '>') && strings.Contains(trimmed, "{") {
-				rest := strings.TrimSpace(trimmed[1:])
-				if strings.HasPrefix(rest, "{") {
-					if first == '<' {
-						inPreScript = true
-						preScript.WriteString(line + "\n")
-					} else {
-						inPostScript = true
-						postScript.WriteString(line + "\n")
-					}
-					braceDepth = 0
-					braceStarted = false
-					openCount := strings.Count(line, "{")
-					closeCount := strings.Count(line, "}")
-					if openCount > 0 {
-						braceStarted = true
-					}
-					braceDepth += openCount - closeCount
-					if braceStarted && braceDepth <= 0 {
-						inPreScript = false
-						inPostScript = false
-						braceDepth = 0
-						braceStarted = false
-					}
-					inHeaders = false
-					inBody = false
-					continue
-				}
-			}
-		}
-
-		// Method line: GET https://example.com
-		if match := methodRegex.FindStringSubmatch(trimmed); match != nil {
-			if currentRequest != nil {
-				finalizeRequest()
-			}
-			currentRequest = &Request{
-				Name:       pendingName,
-				Method:     match[1],
-				URL:        match[2],
-				Headers:    make(map[string]string),
-				Group:      pendingGroup,
-				Depends:    pendingDepends,
-				Timeout:    pendingTimeout,
-				LoadConfig: cloneLoadConfig(pendingLoadConfig),
-				IsMock:     pendingIsMock,
-			}
-			pendingName = ""
-			pendingGroup = ""
-			pendingDepends = ""
-			pendingTimeout = 0
-			pendingLoadConfig = nil
-			pendingIsMock = false
-			inHeaders = true
-			inBody = false
-			requestBody.Reset()
-			continue
-		}
-
-		// Header line: Key: Value
-		if inHeaders && !inBody {
-			if match := headerRegex.FindStringSubmatch(trimmed); match != nil {
-				currentRequest.Headers[match[1]] = match[2]
-				continue
-			}
-			// Not a header, transition to body
-			inBody = true
-		}
-
-		// Body
-		if inBody && currentRequest != nil {
-			requestBody.WriteString(line + "\n")
+		p.out.Environments[m[1]][m[2]] = m[3]
+		return 1
+	}
+	if strings.HasPrefix(line, "@env.") {
+		return 1
+	}
+	if name, ok := strings.CutPrefix(line, "@tab "); ok {
+		p.out.DisplayName = unquote(name)
+		return 1
+	}
+	if directiveRegex.MatchString(line) {
+		name, value, _ := strings.Cut(line[1:], " ")
+		value = strings.TrimSpace(value)
+		// "@auth = x" declares a variable that happens to share a name.
+		if !strings.HasPrefix(value, "=") {
+			return p.apply(i, name, value)
 		}
 	}
+	if m := globalVarRegex.FindStringSubmatch(line); m != nil {
+		p.out.Variables[m[1]] = m[2]
+	}
+	return 1
+}
 
-	finalizeRequest()
-	return result
+func (p *fileParser) apply(i int, name, value string) int {
+	req := &p.pending
+	switch strings.TrimSpace(name) {
+	case "name":
+		req.Name = value
+	case "depends":
+		req.Depends = value
+	case "group":
+		p.setGroup(value)
+	case "timeout":
+		if t, err := parseTimeout(value); err == nil && t > 0 {
+			req.Timeout, req.Options.Timeout = t, t
+		}
+	case "no-history":
+		req.NoHistory = true
+	case "no-redirect":
+		req.Options.NoRedirect = true
+	case "no-cookies", "no-cookie-jar":
+		req.Options.NoCookies = true
+	case "insecure":
+		req.Options.Insecure = true
+	case "proxy":
+		req.Options.Proxy = value
+	case "ca":
+		req.Options.CA = unquote(value)
+	case "cert":
+		if parts := tokenize(value); len(parts) > 0 {
+			req.Options.Cert, req.Options.Key = parts[0], ""
+			if len(parts) > 1 {
+				req.Options.Key = parts[1]
+			}
+		}
+	case "proto":
+		req.Options.Proto = unquote(value)
+	case "auth":
+		req.Options.Auth = tokenize(value)
+	case "mock":
+		req.IsMock = true
+	case "mockinit":
+		p.finalize()
+		p.start(len(p.lines), "MOCKINIT", "@mockinit")
+		p.current.IsMock = true
+	case "load":
+		return p.load(i, value)
+	}
+	return 1
+}
+
+// load reads inline "@load k=v" settings, "\" continuations, and the block
+// form where "key: value" lines follow a bare @load.
+func (p *fileParser) load(i int, value string) int {
+	n, block := 1, value == ""
+	for strings.HasSuffix(value, "\\") && i+n < len(p.lines) {
+		value = strings.TrimSuffix(value, "\\") + " " + strings.TrimSpace(p.lines[i+n])
+		n++
+	}
+	if config, ok := parseLoadConfigText(value); ok {
+		p.pending.LoadConfig = mergeLoadConfig(p.pending.LoadConfig, config)
+	} else if p.pending.LoadConfig == nil {
+		p.pending.LoadConfig = map[string]any{}
+	}
+	for ; block && i+n < len(p.lines); n++ {
+		line := strings.TrimSpace(p.lines[i+n])
+		if isSeparatorLine(line) || strings.HasPrefix(line, "@") || methodRegex.MatchString(line) {
+			break
+		}
+		if line == "" || isComment(line) {
+			continue
+		}
+		config, ok := parseLoadConfigText(line)
+		if !ok {
+			break
+		}
+		p.pending.LoadConfig = mergeLoadConfig(p.pending.LoadConfig, config)
+	}
+	return n
+}
+
+// addHeader joins repeated headers under the first spelling of the name.
+func addHeader(headers map[string]string, name, value string) {
+	for k, v := range headers {
+		if strings.EqualFold(k, name) {
+			headers[k] = v + "\n" + value
+			return
+		}
+	}
+	headers[name] = value
+}
+
+func tokenize(value string) []string {
+	out := []string{}
+	for _, tok := range authToken.FindAllString(value, -1) {
+		if q := strings.IndexAny(tok, `"'`); q >= 0 && len(tok) > q+1 && tok[len(tok)-1] == tok[q] {
+			tok = tok[:q] + tok[q+1:len(tok)-1]
+		}
+		out = append(out, tok)
+	}
+	return out
+}
+
+func unquote(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+		return strings.TrimSpace(v[1 : len(v)-1])
+	}
+	return v
+}
+
+func isComment(line string) bool {
+	return strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//")
 }
 
 func isSeparatorLine(line string) bool {
-	trimmed := strings.TrimSpace(line)
-	return strings.HasPrefix(trimmed, "###")
+	return strings.HasPrefix(strings.TrimSpace(line), "###")
+}
+
+// extractScript returns the script block starting at line i, or n == 0 when
+// that line does not open one.
+func extractScript(lines []string, i int) (script string, n int) {
+	first := strings.TrimSpace(lines[i])
+	if first == "" || first[0] != '<' && first[0] != '>' {
+		return "", 0
+	}
+	rest := strings.TrimSpace(first[1:])
+	if rest == "" && (i+1 >= len(lines) || !strings.HasPrefix(strings.TrimSpace(lines[i+1]), "{")) {
+		return "", 0
+	}
+	if rest != "" && rest[0] != '{' || strings.HasPrefix(rest, "{{") {
+		return "", 0
+	}
+	end := i + 1
+	for end < len(lines) && !isSeparatorLine(lines[end]) {
+		end++
+	}
+	text := strings.Join(lines[i:end], "\n")
+	size := sh.ScriptBlockLength(text)
+	script = strings.TrimSpace(text[:size])
+	return script, strings.Count(text[:size], "\n") + 1
 }
 
 func parseTimeout(s string) (int, error) {

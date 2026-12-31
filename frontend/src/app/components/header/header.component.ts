@@ -1,15 +1,19 @@
-import { Component, ChangeDetectionStrategy, HostListener, inject, computed } from '@angular/core';
+import { afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, HostListener, inject, viewChild } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { ThemeService } from '../../services/theme.service';
 import { WorkspaceStateService } from '../../services/workspace-state.service';
 import { PanelVisibilityService } from '../../services/panel-visibility.service';
 import { FileSaveService } from '../../services/file-save.service';
+import { ConfirmDialogService } from '../../services/confirm-dialog.service';
 import { ToastService } from '../../services/toast.service';
 import { StartupService } from '../../services/startup.service';
 import { MockServerService } from '../../services/mock-server.service';
 import { DiagnosticLoggerService } from '../../services/diagnostic-logger.service';
+import { isFileDirty } from '../../utils/file-tab-utils';
 import { shortcutHint, getVisibleShortcuts, formatKeyCombo } from '../../logic/app/shortcut-catalog';
+import type { ImportSource } from '../../services/workspace-facade.service';
+import { WorkspaceFolderService } from '../../features/workspace';
 import { IconComponent } from '../icon/icon.component';
 
 @Component({
@@ -24,10 +28,19 @@ export class HeaderComponent {
   readonly ws = inject(WorkspaceStateService);
   readonly panels = inject(PanelVisibilityService);
   private readonly fileSave = inject(FileSaveService);
+  private readonly confirm = inject(ConfirmDialogService);
   private readonly toast = inject(ToastService);
   readonly startup = inject(StartupService);
+  readonly workspace = inject(WorkspaceFolderService);
   private readonly mockServer = inject(MockServerService);
   private readonly diagnostics = inject(DiagnosticLoggerService);
+
+  private readonly tabList = viewChild<ElementRef<HTMLElement>>('tabList');
+  private readonly keepActiveTabVisible = afterRenderEffect(() => {
+    const tab = this.tabList()?.nativeElement.children[this.ws.currentFileIndex()];
+    this.ws.files();
+    tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  });
 
   readonly mockServerRunning = computed(() => this.mockServer.status().running);
 
@@ -229,24 +242,13 @@ export class HeaderComponent {
     }
   }
 
-  handleImportPostmanClick(): void {
-    void this.importPostmanCollection();
-    this.closeMoreMenu();
-  }
-
-  handleImportBrunoClick(): void {
-    void this.importBrunoCollection();
-    this.closeMoreMenu();
-  }
-
   handleToggleThemeClick(): void {
     this.toggleTheme();
     this.closeMoreMenu();
   }
 
   handleMockServerClick(): void {
-    this.panels.consoleActiveTab.set('mock');
-    this.panels.consoleOpen.set(true);
+    this.panels.openConsole('mock');
   }
 
   handleMockServerClickFromMenu(): void {
@@ -305,16 +307,82 @@ export class HeaderComponent {
 
   closeTab() {
     if (this.contextMenu.tabIndex >= 0) {
-      this.ws.closeTab(this.contextMenu.tabIndex);
+      void this.requestCloseTab(this.contextMenu.tabIndex);
     }
     this.closeContextMenu();
   }
 
   closeOtherTabs() {
     if (this.contextMenu.tabIndex >= 0) {
-      this.ws.closeOtherTabs(this.contextMenu.tabIndex);
+      void this.requestCloseOtherTabs(this.contextMenu.tabIndex);
     }
     this.closeContextMenu();
+  }
+
+  /**
+   * Close a tab, prompting first when it has unsaved changes.
+   * Offers Save & close / Don't save / Cancel via the in-app confirm dialog.
+   */
+  async requestCloseTab(index: number): Promise<void> {
+    // While a request runs, tabs are locked — delegate so the user gets the
+    // "locked" toast instead of an unsaved-changes prompt.
+    if (this.ws.tabsLocked()) {
+      this.ws.closeTab(index);
+      return;
+    }
+    const file = this.ws.files()[index];
+    if (file && isFileDirty(file)) {
+      const result = await this.confirm.ask({
+        title: 'Unsaved changes',
+        message: `"${file.displayName || file.name || 'Untitled'}" has unsaved changes. What do you want to do?`,
+        confirmLabel: 'Save & close',
+        cancelLabel: 'Cancel',
+        extraLabel: "Don't save",
+        danger: true,
+      });
+      if (result === 'cancel') return;
+      if (result === 'confirm') {
+        const saved = await this.fileSave.saveFileAtIndex(index);
+        if (saved !== 'saved') return;
+      }
+    }
+    this.ws.closeTab(index);
+  }
+
+  /** Close every tab except keepIndex, saving/prompting for dirty ones first. */
+  async requestCloseOtherTabs(keepIndex: number): Promise<void> {
+    if (this.ws.tabsLocked()) {
+      this.ws.closeOtherTabs(keepIndex);
+      return;
+    }
+    const files = this.ws.files();
+    const dirtyOthers = files
+      .map((f, i) => ({ f, i }))
+      .filter(({ f, i }) => i !== keepIndex && isFileDirty(f));
+
+    if (dirtyOthers.length > 0) {
+      const names = dirtyOthers
+        .map(({ f }) => f.displayName || f.name || 'Untitled')
+        .slice(0, 3)
+        .join(', ');
+      const more = dirtyOthers.length > 3 ? ` and ${dirtyOthers.length - 3} more` : '';
+      const result = await this.confirm.ask({
+        title: 'Unsaved changes',
+        message: `${dirtyOthers.length} tab${dirtyOthers.length === 1 ? '' : 's'} with unsaved changes will be closed: ${names}${more}.`,
+        confirmLabel: 'Save & close all',
+        cancelLabel: 'Cancel',
+        extraLabel: "Don't save",
+        danger: true,
+      });
+      if (result === 'cancel') return;
+      if (result === 'confirm') {
+        for (const { i } of dirtyOthers) {
+          const saved = await this.fileSave.saveFileAtIndex(i);
+          if (saved !== 'saved') return;
+        }
+      }
+    }
+    this.ws.closeOtherTabs(keepIndex);
   }
 
   handleTabDragStart(event: DragEvent, index: number) {
@@ -433,27 +501,26 @@ export class HeaderComponent {
     }
   }
 
-  async importPostmanCollection(): Promise<void> {
+  async importCollection(source: ImportSource): Promise<void> {
+    this.closeMoreMenu();
     try {
-      const count = await this.ws.importCollection('postman');
-      if (count) {
-        this.toast.success(`Imported ${count} file(s) from Postman collection`);
+      const result = await this.ws.importCollection(source);
+      if (!result) return;
+      const files = result.count === 1 ? 'a file' : `${result.count} files`;
+      if (!result.warnings.length) {
+        this.toast.success(`Imported as ${files}`);
+        return;
       }
+      await this.confirm.ask({
+        title: 'Imported, with some changes',
+        message: 'These parts need your attention:',
+        detail: result.warnings.map((w) => `• ${w}`).join('\n'),
+        confirmLabel: 'OK',
+        hideCancel: true,
+      });
     } catch (err: any) {
-      console.error("Postman import failed:", err);
-      this.toast.error("Import failed: " + (err?.message || err));
-    }
-  }
-
-  async importBrunoCollection(): Promise<void> {
-    try {
-      const count = await this.ws.importCollection('bruno');
-      if (count) {
-        this.toast.success(`Imported ${count} file(s) from Bruno collection`);
-      }
-    } catch (err: any) {
-      console.error("Bruno import failed:", err);
-      this.toast.error("Import failed: " + (err?.message || err));
+      console.error('Import failed:', err);
+      this.toast.error('Import failed: ' + (err?.message || err));
     }
   }
 

@@ -8,7 +8,6 @@ import type {
   ChainEntryPreview,
 } from '../models/http.models';
 import { HttpService } from './http.service';
-import { SecretService } from './secret.service';
 import { ToastService } from './toast.service';
 import { LoadTestVisualizationService } from './load-test-visualization.service';
 import { PanelVisibilityService } from './panel-visibility.service';
@@ -30,16 +29,11 @@ import {
 } from '../logic/request/cancel-active-request.logic';
 import { consumeQueuedRequest } from '../logic/request/request-queue.logic';
 import { buildRequestLabel } from '../logic/app/app.component.logic';
-import {
-  getCombinedVariablesForFile,
-  getActiveEnvNameForFile,
-} from './request-manager/env-vars';
-import { hydrateText } from './http/hydration';
+import { getCombinedVariablesForFile, previewText } from './request-manager/env-vars';
 
 @Injectable({ providedIn: 'root' })
 export class RequestExecutionService {
   private readonly httpService = inject(HttpService);
-  private readonly secretService = inject(SecretService);
   private readonly toast = inject(ToastService);
   readonly loadTestViz = inject(LoadTestVisualizationService);
   private readonly panels = inject(PanelVisibilityService);
@@ -105,6 +99,7 @@ export class RequestExecutionService {
     currentFileIndex: number,
     currentEnv: string,
     cdr: ChangeDetectorRef,
+    indexes?: number[],
   ): void {
     if (this.isRequestRunning) {
       this.queuedRequestIndex = requestIndex;
@@ -134,30 +129,11 @@ export class RequestExecutionService {
 
     const request = activeFile.requests[requestIndex];
     const now = Date.now();
-    this.activeRequestInfo = buildActiveRequestInfo(
-      activeFile.id,
-      requestIndex,
-      request,
-      now,
-    );
+    this.activeRequestInfo = {
+      ...buildActiveRequestInfo(activeFile.id, requestIndex, request, now),
+      processedUrl: previewText(request.url, getCombinedVariablesForFile(activeFile, currentEnv)),
+    };
     this.isCancellingActiveRequest = false;
-
-    // Eagerly hydrate the URL so the pending modal shows the resolved URL
-    const variables = getCombinedVariablesForFile(activeFile, currentEnv);
-    const envName = getActiveEnvNameForFile(activeFile, currentEnv);
-    const capturedId = this.activeRequestInfo.id;
-    hydrateText(request.url, variables, envName, (text, env) =>
-      this.secretService.replaceSecrets(text, env, activeFile.filePath ?? null),
-    )
-      .then((resolved) => {
-        if (this.activeRequestInfo?.id === capturedId) {
-          this.activeRequestInfo = {
-            ...this.activeRequestInfo!,
-            processedUrl: resolved,
-          };
-        }
-      })
-      .catch(() => {});
 
     this.loadTestViz.initializeLoadRun();
     this.loadTestViz.startActiveRunTick(
@@ -174,6 +150,7 @@ export class RequestExecutionService {
     const execution = this.requestManager.executeRequestByIndex(
       requestIndex,
       this.activeRequestInfo.id,
+      ...(indexes ? [indexes] : []),
     );
     const runId = this.activeRequestInfo.id;
     execution
@@ -294,7 +271,7 @@ export class RequestExecutionService {
     return getRequestTimeoutMs(req);
   }
 
-  async cancelActiveRequest(): Promise<void> {
+  async cancelActiveRequest(message = 'Request cancelled'): Promise<void> {
     const decision = decideCancelActiveRequest({
       activeRequestId: this.activeRequestInfo?.id,
       isCancelling: this.isCancellingActiveRequest,
@@ -309,7 +286,7 @@ export class RequestExecutionService {
     this.queuedRequestIndex = null;
     try {
       await this.requestManager.cancelActiveRequest();
-      this.toast.info('Request cancelled');
+      this.toast.info(message);
     } catch (error) {
       console.error('Failed to cancel request', error);
       this.toast.error('Failed to cancel request');

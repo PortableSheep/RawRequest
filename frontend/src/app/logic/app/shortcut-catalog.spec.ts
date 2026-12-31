@@ -14,6 +14,11 @@ describe('shortcut-catalog', () => {
       expect(new Set(ids).size).toBe(ids.length);
     });
 
+    it('lets Escape reach dialogs, and avoids the blocked reload keys', () => {
+      expect(findShortcut('app:escape')?.combo.stopPropagation).toBe(false);
+      expect(SHORTCUT_CATALOG.filter((e) => e.combo.key === 'r' && e.combo.ctrl)).toEqual([]);
+    });
+
     it('should have a label for every entry', () => {
       for (const entry of SHORTCUT_CATALOG) {
         expect(entry.label.length).toBeGreaterThan(0);

@@ -1,0 +1,23 @@
+.confirm-dialog {
+	max-width: 440px;
+}
+
+.confirm-dialog__message {
+	margin: 0;
+	font-size: 13px;
+	color: var(--rr-text-subtle);
+	line-height: 1.5;
+}
+
+.confirm-dialog__detail {
+	margin-top: 8px;
+	padding: 8px 10px;
+	border-radius: var(--rr-radius-md);
+	background: var(--rr-surface-soft, rgba(255, 255, 255, 0.04));
+	font-size: 11px;
+	max-height: 40vh;
+	overflow: auto;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+	color: var(--rr-text-secondary);
+}

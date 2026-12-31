@@ -44,6 +44,14 @@
                   [title]="mockServerRunning() ? 'Online' : 'Offline'"
                 ></span>
               </button>
+              <button
+                type="button"
+                class="console-tab-btn"
+                [class.console-tab-btn--active]="activeTab() === 'session'"
+                (click)="activeTab.set('session')"
+              >
+                <span>Session</span>
+              </button>
             </div>
           </div>
 
@@ -72,7 +80,7 @@
                 </svg>
                 <span>Clear Logs</span>
               </button>
-            } @else {
+            } @else if (activeTab() === 'mock') {
               <button
                 type="button"
                 class="rr-btn rr-btn--ghost console-panel__clear-btn"
@@ -170,6 +178,8 @@
                 </div>
               }
             </div>
+          } @else if (activeTab() === 'session') {
+            <app-session-view [style.height.px]="panelHeight()"></app-session-view>
           } @else {
             <div class="mock-server-container">
               <div class="mock-server-config">

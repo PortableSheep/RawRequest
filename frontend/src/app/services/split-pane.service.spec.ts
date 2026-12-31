@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { SplitPaneService } from './split-pane.service';
-import { DEFAULT_LEFT_PX, SPLIT_LAYOUT_BREAKPOINT_PX } from '../utils/split-layout';
+import { defaultLeftPx, SPLIT_LAYOUT_BREAKPOINT_PX } from '../utils/split-layout';
 
 describe('SplitPaneService', () => {
   let service: SplitPaneService;
@@ -16,6 +16,8 @@ describe('SplitPaneService', () => {
       (key: string, value: string) => { mockStorage[key] = value; },
     );
 
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation((key: string) => { delete mockStorage[key]; });
+
     TestBed.configureTestingModule({});
     service = TestBed.inject(SplitPaneService);
   });
@@ -29,7 +31,7 @@ describe('SplitPaneService', () => {
   it('should be created with default values', () => {
     expect(service).toBeTruthy();
     expect(service.isSplitLayout).toBe(false);
-    expect(service.editorPaneWidthPx).toBe(DEFAULT_LEFT_PX);
+    expect(service.editorPaneWidthPx).toBeNull();
     expect(service.splitGridTemplateColumns).toBeNull();
   });
 
@@ -42,13 +44,13 @@ describe('SplitPaneService', () => {
 
     it('should keep default when localStorage has no value', () => {
       service.restoreSplitState();
-      expect(service.editorPaneWidthPx).toBe(DEFAULT_LEFT_PX);
+      expect(service.editorPaneWidthPx).toBeNull();
     });
 
     it('should keep default when localStorage has invalid value', () => {
       mockStorage[STORAGE_KEY] = 'abc';
       service.restoreSplitState();
-      expect(service.editorPaneWidthPx).toBe(DEFAULT_LEFT_PX);
+      expect(service.editorPaneWidthPx).toBeNull();
     });
   });
 
@@ -68,10 +70,19 @@ describe('SplitPaneService', () => {
     });
   });
 
-  describe('onWindowResize', () => {
+  describe('onContainerResize', () => {
+    it('stacks the panes when the container is narrow, however wide the window is', () => {
+      Object.defineProperty(window, 'innerWidth', { value: 3000, configurable: true });
+      const at = (width: number) => ({ getBoundingClientRect: () => ({ width }) }) as HTMLElement;
+      service.onContainerResize(at(SPLIT_LAYOUT_BREAKPOINT_PX - 1));
+      expect(service.isSplitLayout).toBe(false);
+      service.onContainerResize(at(SPLIT_LAYOUT_BREAKPOINT_PX));
+      expect(service.isSplitLayout).toBe(true);
+    });
+
     it('should refresh layout state', () => {
       Object.defineProperty(window, 'innerWidth', { value: SPLIT_LAYOUT_BREAKPOINT_PX, configurable: true });
-      service.onWindowResize(undefined);
+      service.onContainerResize(undefined);
       expect(service.isSplitLayout).toBe(true);
     });
 
@@ -79,7 +90,7 @@ describe('SplitPaneService', () => {
       Object.defineProperty(window, 'innerWidth', { value: SPLIT_LAYOUT_BREAKPOINT_PX, configurable: true });
       service.editorPaneWidthPx = 9999;
       const container = { getBoundingClientRect: () => ({ width: 800 }) } as HTMLElement;
-      service.onWindowResize(container);
+      service.onContainerResize(container);
       expect(service.editorPaneWidthPx).toBeLessThan(9999);
     });
   });
@@ -116,7 +127,7 @@ describe('SplitPaneService', () => {
       const moveEvent = { clientX: 550, preventDefault: vi.fn() } as unknown as MouseEvent;
       const result = service.onMouseMove(moveEvent, container);
       expect(result).toBe(true);
-      expect(service.editorPaneWidthPx).toBe(DEFAULT_LEFT_PX + 50);
+      expect(service.editorPaneWidthPx).toBe(defaultLeftPx(1200) + 50);
       expect(service.splitGridTemplateColumns).not.toBeNull();
     });
 
@@ -155,12 +166,13 @@ describe('SplitPaneService', () => {
   });
 
   describe('resetSplit', () => {
-    it('should reset width to default and persist', () => {
+    it('should go back to equal panes', () => {
       service.isSplitLayout = true;
       service.editorPaneWidthPx = 800;
+      mockStorage[STORAGE_KEY] = '800';
       service.resetSplit();
-      expect(service.editorPaneWidthPx).toBe(DEFAULT_LEFT_PX);
-      expect(mockStorage[STORAGE_KEY]).toBe(String(DEFAULT_LEFT_PX));
+      expect(service.editorPaneWidthPx).toBeNull();
+      expect(mockStorage[STORAGE_KEY]).toBeUndefined();
     });
   });
 

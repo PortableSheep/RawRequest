@@ -10,13 +10,17 @@
   <cdk-virtual-scroll-viewport
     [itemSize]="lineHeight"
     class="virtual-scroll-viewport"
+    tabindex="0"
+    role="region"
+    aria-label="Body"
   >
     <div
-      *cdkVirtualFor="let line of lines(); trackBy: trackByLineNumber"
+      *cdkVirtualFor="let line of lines(); trackBy: trackByLineNumber; let i = index"
       class="response-line"
+      [class.response-line--active]="i === activeLine()"
     >
       <span class="line-number" role="presentation" aria-label="Line {{ line.lineNumber }}">{{ line.continuation ? '' : line.lineNumber }}</span>
-      <span class="line-content" [innerHTML]="line.content"></span>
+      <span class="line-content" [innerHTML]="line.content | markedLine: query()"></span>
     </div>
   </cdk-virtual-scroll-viewport>
 </div>

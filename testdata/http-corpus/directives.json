@@ -1,0 +1,88 @@
+{
+  "displayName": "",
+  "environments": {},
+  "groups": [],
+  "requests": [
+    {
+      "name": "all",
+      "title": "all options",
+      "method": "GET",
+      "url": "/all",
+      "headers": {},
+      "depends": "one, two",
+      "noHistory": true,
+      "options": {
+        "noRedirect": true,
+        "insecure": true,
+        "noCookies": true,
+        "proxy": "http://127.0.0.1:8888",
+        "ca": "./ca.pem",
+        "cert": "./my cert.pem",
+        "key": "./key.pem",
+        "proto": "./svc.proto",
+        "auth": [
+          "oauth2",
+          "client_id={{id}}",
+          "scope=a b",
+          "client_secret={{secret:my key}}"
+        ]
+      }
+    },
+    {
+      "title": "basic",
+      "method": "GET",
+      "url": "/basic",
+      "headers": {},
+      "options": {
+        "auth": [
+          "basic",
+          "ada lovelace",
+          "p\"w"
+        ]
+      }
+    },
+    {
+      "title": "load",
+      "method": "GET",
+      "url": "/load",
+      "headers": {},
+      "loadTest": {
+        "adaptive": true,
+        "concurrent": 5,
+        "duration": "10s",
+        "maxUsers": 9
+      },
+      "options": {}
+    },
+    {
+      "title": "load block",
+      "method": "GET",
+      "url": "/load2",
+      "headers": {},
+      "loadTest": {
+        "concurrent": 25,
+        "requestsPerSecond": 150
+      },
+      "options": {}
+    },
+    {
+      "title": "websocket",
+      "method": "WEBSOCKET",
+      "url": "wss://x.test/ws",
+      "headers": {},
+      "body": "{\"hello\": 1}\n===\nbye",
+      "options": {}
+    },
+    {
+      "title": "grpc",
+      "method": "GRPC",
+      "url": "localhost:50051/pkg.Svc/Method",
+      "headers": {},
+      "body": "{\"id\": 1}",
+      "options": {}
+    }
+  ],
+  "variables": {
+    "auth": "just-a-variable"
+  }
+}

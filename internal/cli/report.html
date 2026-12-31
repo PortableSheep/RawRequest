@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RawRequest report</title>
+<style>
+:root { color-scheme: light dark; --line: light-dark(#ddd, #3a3a40); --quiet: light-dark(#5b5b66, #a3a3ad); --good: light-dark(#176b36, #6dd58c); --bad: light-dark(#b3261e, #ff8a80); --box: light-dark(#f6f6f8, #1f1f23); }
+body { font: 15px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { font-size: 1.5rem; margin: 0; }
+h2 { font-size: 1.1rem; margin: 2rem 0 .5rem; overflow-wrap: anywhere; }
+.quiet { color: var(--quiet); }
+.passed { color: var(--good); }
+.failed { color: var(--bad); }
+.skipped { color: var(--quiet); }
+details { border-top: 1px solid var(--line); padding: .5rem 0; }
+summary { cursor: pointer; display: flex; gap: .75rem; align-items: baseline; }
+summary b { flex: 1; font-weight: 600; overflow-wrap: anywhere; }
+summary .state { width: 4.5rem; font-weight: 600; }
+pre { background: var(--box); padding: .75rem; overflow: auto; max-height: 24rem; }
+ul { padding-left: 1.25rem; }
+</style>
+</head>
+<body>
+<h1>{{if .Totals.Failed}}<span class="failed">{{.Totals.Failed}} failed</span>{{else if .Totals.Errors}}<span class="failed">Run incomplete</span>{{else}}<span class="passed">All passed</span>{{end}}</h1>
+<p class="quiet">{{.Totals.Requests}} requests: {{.Totals.Passed}} passed, {{.Totals.Failed}} failed, {{.Totals.Skipped}} skipped. {{if .Totals.Errors}}File errors: {{.Totals.Errors}}. {{end}}{{.Totals.Assertions}} assertions, {{.Totals.FailedAssertions}} failed. {{.Date}}</p>
+{{range .Sections}}
+<h2>{{.Title}}</h2>
+{{if .Error}}<p class="failed">{{.Error}}</p>{{end}}
+{{range .Rows}}
+<details{{if eq .State "failed"}} open{{end}}>
+<summary><span class="state {{.State}}">{{.State}}</span><b>{{.Label}}</b><span class="quiet">{{if .Status}}{{.StatusText}}, {{.ResponseTime}} ms{{end}}</span></summary>
+<p class="quiet">{{.Method}} {{.URL}}</p>
+{{if .Error}}<p class="failed">{{.Error}}</p>{{end}}
+{{if .Assertions}}<ul>{{range .Assertions}}<li class="{{if .Passed}}passed{{else}}failed{{end}}">{{if .Passed}}Passed{{else}}Failed{{end}}: {{.Message}}</li>{{end}}</ul>{{end}}
+{{if .IsBinary}}<p class="quiet">Binary response, {{.ContentType}}, {{.Size}} bytes</p>{{else if .Body}}<pre>{{clip .Body}}</pre>{{end}}
+</details>
+{{end}}
+{{end}}
+</body>
+</html>

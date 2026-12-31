@@ -40,9 +40,13 @@ export type OpenFileResult = {
   isNewFile: boolean;
 };
 
+/** Exports are files, except Bruno collections, which are folders. */
+export type ImportSource = 'files' | 'folder';
+
 export type ImportCollectionResult = {
   state: DerivedAppStateFromWorkspaceUpdate;
   count: number;
+  warnings: string[];
 };
 
 @Injectable({ providedIn: 'root' })
@@ -362,9 +366,11 @@ export class WorkspaceFacadeService {
   // --- Async I/O methods for file/import dialogs ---
 
   async openFilesFromDisk(lastSessionKey: string, files: FileTab[]): Promise<OpenFileResult[]> {
-    const filePaths = await this.appBridge.openFileDialog();
-    if (!filePaths?.length) return [];
+    return this.openPaths(lastSessionKey, files, (await this.appBridge.openFileDialog()) ?? []);
+  }
 
+  /** Opens files, or switches to the tabs that already show them. */
+  async openPaths(lastSessionKey: string, files: FileTab[], filePaths: string[]): Promise<OpenFileResult[]> {
     let currentFiles = files;
     const results: OpenFileResult[] = [];
 
@@ -389,17 +395,14 @@ export class WorkspaceFacadeService {
   async importCollectionFromDisk(
     lastSessionKey: string,
     files: FileTab[],
-    type: 'postman' | 'bruno'
+    source: ImportSource
   ): Promise<ImportCollectionResult | null> {
-    let importPath: string;
-    if (type === 'postman') {
-      importPath = await this.appBridge.openImportFileDialog();
-    } else {
-      importPath = await this.appBridge.openImportDirectoryDialog();
-    }
-    if (!importPath) return null;
+    const paths = source === 'files'
+      ? await this.appBridge.openImportFilesDialog()
+      : [await this.appBridge.openImportDirectoryDialog()].filter(Boolean);
+    if (!paths.length) return null;
 
-    const result = await this.appBridge.importFromPath(importPath);
+    const result = await this.appBridge.importPaths(paths);
     if (!result?.Files?.length) return null;
 
     let currentFiles = files;
@@ -410,6 +413,6 @@ export class WorkspaceFacadeService {
       currentFiles = latestState.files;
     }
 
-    return latestState ? { state: latestState, count: result.Files.length } : null;
+    return latestState ? { state: latestState, count: result.Files.length, warnings: result.Warnings ?? [] } : null;
   }
 }

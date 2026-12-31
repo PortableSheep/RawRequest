@@ -6,96 +6,79 @@ import (
 	rc "rawrequest/internal/requestchain"
 )
 
-// RunSelected finds the requests in parsed matching names (same matching
-// semantics as FindRequestsByName — case-insensitive, empty names selects
-// every request), expands each match into its full @depends dependency
-// chain via requestchain.ResolveOrder, and executes the resulting ordered,
-// de-duplicated list with runner. A single positional response store is
-// shared across the whole run so later requests can reference earlier ones
-// via {{requestN.response...}} — the same convention requestchain.Execute
-// and templating.Resolve use for the Desktop app's request chains (see
-// Runner.ExecuteRequestWithResponses / templating.ResolveResponseReferences).
+// RunSelected runs the requests matching names (case-insensitively; none
+// selects all), each preceded by its @depends chain. Every request runs at
+// most once and can refer to earlier responses by request name or position.
 //
-// This is the entry point shared by CLI's `run` command and MCP's
-// run_request tool, so both modes get identical @depends ordering and
-// response-reference resolution instead of each re-implementing it (or, in
-// MCP's case, not implementing it at all — MCP previously executed only the
-// single named request, silently ignoring @depends).
+// A request is skipped when something it depends on failed: a transport
+// error, a status >= 400 or a failed assertion. Unrelated requests still run.
 //
-// A request is skipped (not executed, and reported with a descriptive
-// Error) if the request it @depends on failed (returned a transport error or
-// a >=400 status) or was itself skipped. This propagates only along
-// @depends edges: unrelated requests selected in the same call are
-// unaffected by one another's failures, preserving CLI's long-standing
-// behavior of running every explicitly selected request regardless of
-// earlier, unrelated failures.
-//
-// Returns an error only for structural problems in the chain itself (e.g. a
-// circular @depends reference); per-request HTTP/script failures are
-// reported in the returned results, not as an error.
+// The error reports a broken chain, such as a cycle. Failures of individual
+// requests are reported in their results.
 func RunSelected(parsed *ParsedHttpFile, runner *Runner, names []string) ([]ResponseResult, error) {
-	seeds := parsed.findIndexesByName(names)
+	var seeds []int
+	for _, i := range parsed.findIndexesByName(names) {
+		if !parsed.Requests[i].IsMock {
+			seeds = append(seeds, i)
+		}
+	}
+	return RunRequests(parsed.Requests, runner, seeds, nil)
+}
+
+// RunRequests runs the requests at the seed indices with their dependencies.
+// onStep, when set, receives each result as it completes.
+func RunRequests(requests []Request, runner *Runner, seeds []int, onStep func(index int, result ResponseResult)) ([]ResponseResult, error) {
 	if len(seeds) == 0 {
 		return nil, nil
 	}
-
-	refs := make([]rc.ChainRef, len(parsed.Requests))
-	for i, req := range parsed.Requests {
+	refs := make([]rc.ChainRef, len(requests))
+	for i, req := range requests {
 		refs[i] = rc.ChainRef{Name: req.Name, Depends: req.Depends}
 	}
-
 	order, err := rc.ResolveOrder(refs, seeds)
 	if err != nil {
 		return nil, err
 	}
 
-	responseStore := make(map[string]map[string]interface{}, len(order))
+	responses := make(map[string]map[string]interface{}, len(order)*2)
 	failed := make(map[int]bool, len(order))
 	results := make([]ResponseResult, 0, len(order))
-
 	for pos, idx := range order {
-		req := parsed.Requests[idx]
-
-		if depIdx, ok := dependencyIndex(refs, idx); ok && failed[depIdx] {
-			failed[idx] = true
-			results = append(results, ResponseResult{
-				RequestName: req.Name,
-				Method:      req.Method,
-				URL:         req.URL,
-				Error:       fmt.Sprintf("Skipped: dependency %q did not succeed", req.Depends),
-			})
-			continue
+		req := requests[idx]
+		var result ResponseResult
+		if reason := blockedBy(refs, idx, failed); reason != "" {
+			result = ResponseResult{RequestName: req.Name, Method: req.Method, URL: req.URL, Headers: map[string]string{}, Error: "Skipped: " + reason, Skipped: true}
+		} else {
+			result = runner.ExecuteRequestWithResponses(req, responses)
+			response := map[string]interface{}{"body": string(result.rawBody), "status": result.Status, "headers": result.Headers}
+			responses[rc.ResponseStoreKey(pos)] = response
+			if req.Name != "" {
+				responses[req.Name] = response
+			}
 		}
-
-		result := runner.ExecuteRequestWithResponses(req, responseStore)
+		failed[idx] = result.Failed()
 		results = append(results, result)
-
-		responseStore[rc.ResponseStoreKey(pos)] = map[string]interface{}{
-			"body":    result.Body,
-			"status":  result.Status,
-			"headers": result.Headers,
+		if onStep != nil {
+			onStep(idx, result)
 		}
-
-		if result.Error != "" || result.Status >= 400 {
-			failed[idx] = true
+		if result.Cancelled || runner.stopOnFailure && result.Failed() {
+			break
 		}
 	}
-
 	return results, nil
 }
 
-// dependencyIndex resolves refs[idx]'s @depends name to an index into refs,
-// mirroring requestchain.ResolveOrder's own name lookup (a dangling or empty
-// @depends resolves to ok=false, meaning "no dependency to check").
-func dependencyIndex(refs []rc.ChainRef, idx int) (int, bool) {
-	dep := refs[idx].Depends
-	if dep == "" {
-		return 0, false
-	}
-	for i, r := range refs {
-		if r.Name == dep {
-			return i, true
+// StopOnFailure ends a run at the first request that fails.
+func (r *Runner) StopOnFailure(stop bool) { r.stopOnFailure = stop }
+
+func blockedBy(refs []rc.ChainRef, idx int, failed map[int]bool) string {
+	for _, dep := range rc.DependenciesOf(refs, idx) {
+		if dep.Index < 0 {
+			return fmt.Sprintf("@depends %s does not match any request in this file", dep.Name)
+		}
+		if failed[dep.Index] {
+			return fmt.Sprintf("dependency %q did not succeed", dep.Name)
 		}
 	}
-	return 0, false
+	return ""
 }

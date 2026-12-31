@@ -1,56 +1,40 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import type { CookieInfo } from '../models/http.models';
 import type { BackendClientContract } from './backend-client.contract';
-import { resolveServiceBackendBaseUrl } from './backend-client-config';
-
-type JsonMap = Record<string, unknown>;
+import type { RunPayload } from './http/run-payload';
+import type { RunResult } from './http/run-result';
+import { ServiceConnectionService } from './service-connection.service';
 
 @Injectable({
   providedIn: 'root'
 })
 export class ServiceBackendClientService implements BackendClientContract {
-  private readonly baseUrl = resolveServiceBackendBaseUrl(
-    globalThis as any,
-    this.resolveStorage()
-  );
+  private readonly service = inject(ServiceConnectionService);
 
-  private resolveStorage(): Pick<Storage, 'getItem'> | null {
+  private async postText(path: string, payload: object): Promise<string> {
+    const { baseUrl, token } = await this.service.ready();
+    let response: Response;
     try {
-      return typeof localStorage !== 'undefined' ? localStorage : null;
+      response = await fetch(baseUrl + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      });
     } catch {
-      return null;
+      throw new Error('The RawRequest service is not responding. Restart the app if this continues.');
     }
-  }
-
-  private buildUrl(path: string): string {
-    return `${this.baseUrl}${path}`;
-  }
-
-  private async postText(path: string, payload: JsonMap): Promise<string> {
-    const response = await fetch(this.buildUrl(path), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    const body = await response.text();
     if (!response.ok) {
-      const body = await response.text();
-      throw new Error(`[ServiceBackend] ${path} failed: ${response.status} ${response.statusText}${body ? ` - ${body}` : ''}`);
+      throw new Error(body.trim() || `Service error ${response.status} on ${path}`);
     }
-    return await response.text();
+    return body;
   }
 
-  private async postVoid(path: string, payload: JsonMap): Promise<void> {
-    const response = await fetch(this.buildUrl(path), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      const body = await response.text();
-      throw new Error(`[ServiceBackend] ${path} failed: ${response.status} ${response.statusText}${body ? ` - ${body}` : ''}`);
-    }
+  private async postVoid(path: string, payload: object): Promise<void> {
+    await this.postText(path, payload);
   }
 
-  private async postJSON<T>(path: string, payload: JsonMap): Promise<T> {
+  private async postJSON<T>(path: string, payload: object): Promise<T> {
     const raw = await this.postText(path, payload);
     try {
       return JSON.parse(raw) as T;
@@ -59,61 +43,28 @@ export class ServiceBackendClientService implements BackendClientContract {
     }
   }
 
-  sendRequest(method: string, url: string, headersJson: string, body: string): Promise<string> {
-    return this.postText('/v1/send-request', { method, url, headersJson, body });
-  }
-
-  sendRequestWithID(id: string, method: string, url: string, headersJson: string, body: string): Promise<string> {
-    return this.postText('/v1/send-request-with-id', { id, method, url, headersJson, body });
-  }
-
-  sendRequestWithTimeout(
-    id: string,
-    method: string,
-    url: string,
-    headersJson: string,
-    body: string,
-    timeoutMs: number
-  ): Promise<string> {
-    return this.postText('/v1/send-request-with-timeout', { id, method, url, headersJson, body, timeoutMs });
-  }
-
-  executeRequests(requests: Array<Record<string, any>>): Promise<string> {
-    return this.postText('/v1/execute-requests', { requests });
-  }
-
-  executeRequestsWithID(id: string, requests: Array<Record<string, any>>): Promise<string> {
-    return this.postText('/v1/execute-requests-with-id', { id, requests });
+  run(payload: RunPayload): Promise<RunResult> {
+    return this.postJSON('/v1/run', payload);
   }
 
   cancelRequest(requestId: string): Promise<void> {
     return this.postVoid('/v1/cancel-request', { requestId });
   }
 
-  startLoadTest(
-    requestId: string,
-    method: string,
-    url: string,
-    headersJson: string,
-    body: string,
-    loadConfigJson: string
-  ): Promise<void> {
-    return this.postVoid('/v1/start-load-test', {
-      requestId,
-      method,
-      url,
-      headersJson,
-      body,
-      loadConfigJson,
-    });
+  startLoadTest(payload: RunPayload & { loadConfigJson: string }): Promise<void> {
+    return this.postVoid('/v1/start-load-test', payload);
   }
 
-  setVariable(key: string, value: string): Promise<void> {
-    return this.postVoid('/v1/set-variable', { key, value });
+  sendSessionMessage(id: string, message: string): Promise<void> {
+    return this.postVoid('/v1/session-send', { id, message });
   }
 
-  getVariable(key: string): Promise<string> {
-    return this.postText('/v1/get-variable', { key });
+  listCookies(fileId: string, filePath: string): Promise<CookieInfo[]> {
+    return this.postJSON('/v1/list-cookies', { fileId, filePath });
+  }
+
+  clearSession(fileId: string, filePath: string): Promise<void> {
+    return this.postVoid('/v1/clear-session', { fileId, filePath });
   }
 
   loadFileHistoryFromDir(fileId: string, dir: string): Promise<string> {
@@ -122,6 +73,10 @@ export class ServiceBackendClientService implements BackendClientContract {
 
   loadFileHistoryFromRunLocation(fileId: string): Promise<string> {
     return this.postText('/v1/load-file-history-from-run-location', { fileId });
+  }
+
+  clearFileHistory(fileId: string, httpFilePath: string): Promise<void> {
+    return this.postVoid('/v1/clear-file-history', { fileId, httpFilePath });
   }
 
   saveResponseFile(requestFilePath: string, responseJson: string): Promise<string> {

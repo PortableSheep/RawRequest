@@ -10,6 +10,9 @@ import (
 )
 
 func TestGetExamplesForFirstRun(t *testing.T) {
+	home := t.TempDir() // never the developer's own profile
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	app := NewApp()
 	// Ensure first-run flag is removed for this test
 	appDir := app.getAppDir()

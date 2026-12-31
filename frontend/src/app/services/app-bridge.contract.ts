@@ -1,5 +1,6 @@
 import { InjectionToken, inject } from '@angular/core';
 import type { app as AppModels, importers as ImportersModels } from '@wailsjs/go/models';
+import type { ServiceConnection } from './service-connection.service';
 import { WailsAppBridgeService } from './wails-app-bridge.service';
 
 /**
@@ -21,9 +22,12 @@ export interface AppBridgeContract {
   // Native file dialogs / import
   openFileDialog(): Promise<string[]>;
   readFileContents(path: string): Promise<string>;
-  openImportFileDialog(): Promise<string>;
+  openFolderDialog(): Promise<string>;
+  listWorkspace(dir: string): Promise<AppModels.WorkspaceFile[]>;
+  createHttpFile(dir: string, name: string): Promise<string>;
+  openImportFilesDialog(): Promise<string[]>;
   openImportDirectoryDialog(): Promise<string>;
-  importFromPath(path: string): Promise<ImportersModels.ImportResult>;
+  importPaths(paths: string[]): Promise<ImportersModels.ImportResult>;
 
   // Save / migrate
   saveFileContents(path: string, content: string): Promise<string>;
@@ -31,7 +35,7 @@ export interface AppBridgeContract {
   migrateResponsesFromRunLocationToHttpFile(fileId: string, path: string): Promise<string>;
 
   // Startup / first run
-  ensureServiceRunning(baseUrl: string): Promise<void>;
+  ensureServiceRunning(baseUrl: string): Promise<ServiceConnection>;
   getExamplesForFirstRun(): Promise<AppModels.ExamplesForFirstRunResponse>;
   markFirstRunComplete(): Promise<void>;
 
@@ -53,6 +57,10 @@ export interface AppBridgeContract {
 
   // Binary response export
   saveBase64ToFile(base64Data: string, contentType: string, requestUrl: string): Promise<string>;
+
+  // Unsaved-changes / quit coordination (desktop shell only; no-ops elsewhere)
+  setUnsavedChanges(dirty: boolean): Promise<void>;
+  quitApp(): Promise<void>;
 }
 
 export const APP_BRIDGE = new InjectionToken<AppBridgeContract>('APP_BRIDGE', {

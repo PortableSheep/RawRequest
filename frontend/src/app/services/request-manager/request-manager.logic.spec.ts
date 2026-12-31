@@ -7,20 +7,18 @@ import {
   buildLoadTestSummaryResponse,
   buildRequestId,
   decideLoadTestStatusText,
-  shouldSkipDuplicateExecution
+  pruneSessionVariables
 } from './request-manager.logic';
 
 describe('request-manager.logic', () => {
-  it('shouldSkipDuplicateExecution only skips same index while executing', () => {
-    expect(
-      shouldSkipDuplicateExecution({ executingRequest: true, lastExecutedRequestIndex: 3, requestIndex: 3 })
-    ).toBe(true);
-    expect(
-      shouldSkipDuplicateExecution({ executingRequest: true, lastExecutedRequestIndex: 2, requestIndex: 3 })
-    ).toBe(false);
-    expect(
-      shouldSkipDuplicateExecution({ executingRequest: false, lastExecutedRequestIndex: 3, requestIndex: 3 })
-    ).toBe(false);
+  it('pruneSessionVariables drops only values whose definition was edited', () => {
+    const file = (token: string, dev: string): FileTab => ({
+      id: 'f', name: '', content: '', requests: [], responseData: {}, groups: [],
+      variables: { token }, environments: { dev: { host: dev } }, sessionVariables: { token: 't', host: 'h', captured: 'c' }
+    });
+    expect(pruneSessionVariables(file('a', 'x'), file('a', 'x'))).toEqual({ token: 't', host: 'h', captured: 'c' });
+    expect(pruneSessionVariables(file('a', 'x'), file('b', 'x'))).toEqual({ host: 'h', captured: 'c' });
+    expect(pruneSessionVariables(file('a', 'x'), file('a', 'y'))).toEqual({ token: 't', captured: 'c' });
   });
 
   it('buildRequestId is stable with explicit nowMs', () => {
@@ -74,18 +72,10 @@ describe('request-manager.logic', () => {
     expect(item.status).toBe(201);
   });
 
-  it('buildFailureResponse uses fallbacks and attaches requestPreview/processedUrl', () => {
-    const error = {
-      message: 'boom',
-      requestPreview: { method: 'GET', url: 'https://req.example', headers: {}, name: 'X' }
-    };
-
-    const resp = buildFailureResponse({ error, fallbackStatusText: 'Network Error', fallbackBody: 'Unknown error' });
-    expect(resp.status).toBe(0);
-    expect(resp.statusText).toBe('Network Error');
-    expect(resp.body).toBe('boom');
-    expect(resp.requestPreview?.url).toBe('https://req.example');
-    expect(resp.processedUrl).toBe('https://req.example');
+  it('buildFailureResponse explains the error and names the request', () => {
+    const resp = buildFailureResponse(new Error('boom'), { name: 'X', method: 'GET', url: 'https://req.example', headers: {} });
+    expect(resp).toMatchObject({ status: 0, statusText: 'Request failed', body: 'boom', error: 'boom', processedUrl: 'https://req.example' });
+    expect(resp.requestPreview?.name).toBe('X');
   });
 
   it('buildCancelledResponse matches expected shape', () => {

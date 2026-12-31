@@ -1,0 +1,27 @@
+{
+  "displayName": "",
+  "environments": {},
+  "groups": [],
+  "requests": [
+    {
+      "method": "MOCKINIT",
+      "url": "@mockinit",
+      "headers": {},
+      "preScript": "< {\n  db.exec(\"CREATE TABLE t (id INTEGER)\");\n}",
+      "isMock": true,
+      "options": {}
+    },
+    {
+      "title": "get user",
+      "method": "GET",
+      "url": "/users/{{id}}",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"id\": \"{{id}}\"}",
+      "isMock": true,
+      "options": {}
+    }
+  ],
+  "variables": {}
+}

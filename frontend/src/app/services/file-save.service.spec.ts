@@ -4,6 +4,7 @@ import { WorkspaceStateService } from './workspace-state.service';
 import { HttpService } from './http.service';
 import { HistoryStoreService } from './history-store.service';
 import { WorkspaceFacadeService } from './workspace-facade.service';
+import { ToastService } from './toast.service';
 import { APP_BRIDGE, type AppBridgeContract } from './app-bridge.contract';
 
 describe('FileSaveService', () => {
@@ -42,11 +43,18 @@ describe('FileSaveService', () => {
         { provide: HttpService, useValue: mockHttp },
         { provide: HistoryStoreService, useValue: mockHistoryStore },
         { provide: WorkspaceFacadeService, useValue: {} },
+        { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn(), info: vi.fn() } },
         { provide: APP_BRIDGE, useValue: appBridgeMock },
       ],
     });
     service = TestBed.inject(FileSaveService);
   });
+
+  /** Point both getCurrentFile() and files() at the same file, like the real state service. */
+  function setCurrentFile(file: any): void {
+    mockState.getCurrentFile.mockReturnValue(file);
+    mockState.files.mockReturnValue(file ? [file] : []);
+  }
 
   describe('saveCurrentFile', () => {
     it('should do nothing if no current file', async () => {
@@ -56,7 +64,7 @@ describe('FileSaveService', () => {
     });
 
     it('should save to existing path without dialog', async () => {
-      mockState.getCurrentFile.mockReturnValue({
+      setCurrentFile({
         id: 'file1',
         filePath: '/test/file.http',
         content: 'GET /api',
@@ -64,14 +72,15 @@ describe('FileSaveService', () => {
       });
       appBridgeMock.saveFileContents.mockResolvedValue(undefined);
 
-      await service.saveCurrentFile();
+      const result = await service.saveCurrentFile();
 
+      expect(result).toBe('saved');
       expect(appBridgeMock.saveFileContents).toHaveBeenCalledWith('/test/file.http', 'GET /api');
       expect(appBridgeMock.showSaveDialog).not.toHaveBeenCalled();
     });
 
     it('should show save dialog for new files', async () => {
-      mockState.getCurrentFile.mockReturnValue({
+      setCurrentFile({
         id: 'unsaved-1',
         filePath: '',
         content: 'POST /api',
@@ -80,7 +89,6 @@ describe('FileSaveService', () => {
       appBridgeMock.showSaveDialog.mockResolvedValue('/new/path.http');
       appBridgeMock.saveFileContents.mockResolvedValue(undefined);
       appBridgeMock.migrateResponsesFromRunLocationToHttpFile.mockResolvedValue(undefined);
-      mockState.files.mockReturnValue([{ id: 'new-id' }]);
 
       await service.saveCurrentFile();
 
@@ -89,7 +97,7 @@ describe('FileSaveService', () => {
     });
 
     it('should not save if dialog is cancelled', async () => {
-      mockState.getCurrentFile.mockReturnValue({
+      setCurrentFile({
         id: 'unsaved-1',
         filePath: '',
         content: 'POST /api',
@@ -97,13 +105,31 @@ describe('FileSaveService', () => {
       });
       appBridgeMock.showSaveDialog.mockResolvedValue('');
 
-      await service.saveCurrentFile();
+      const result = await service.saveCurrentFile();
 
+      expect(result).toBe('cancelled');
       expect(appBridgeMock.saveFileContents).not.toHaveBeenCalled();
     });
 
+    it('should treat "no path selected" as a cancel, not an error', async () => {
+      setCurrentFile({
+        id: 'unsaved-1',
+        filePath: '',
+        content: 'POST /api',
+        name: 'Untitled',
+      });
+      appBridgeMock.showSaveDialog.mockRejectedValue(new Error('no path selected'));
+      const spy = vi.spyOn(console, 'error').mockImplementation();
+
+      const result = await service.saveCurrentFile();
+
+      expect(result).toBe('cancelled');
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+
     it('should handle save errors gracefully', async () => {
-      mockState.getCurrentFile.mockReturnValue({
+      setCurrentFile({
         id: 'file1',
         filePath: '/test/file.http',
         content: 'GET /api',
@@ -112,8 +138,9 @@ describe('FileSaveService', () => {
       appBridgeMock.saveFileContents.mockRejectedValue(new Error('disk full'));
       const spy = vi.spyOn(console, 'error').mockImplementation();
 
-      await service.saveCurrentFile();
+      const result = await service.saveCurrentFile();
 
+      expect(result).toBe('error');
       expect(spy).toHaveBeenCalledWith('Failed to save file:', expect.any(Error));
       spy.mockRestore();
     });

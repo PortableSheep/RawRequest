@@ -3,6 +3,7 @@ import { HistoryItem } from '../../models/http.models';
 export type HistoryStorageBackend = {
   loadFileHistoryFromDir: (fileId: string, dir: string) => Promise<string>;
   loadFileHistoryFromRunLocation: (fileId: string) => Promise<string>;
+  clearFileHistory: (fileId: string, httpFilePath: string) => Promise<void>;
   saveResponseFile: (filePath: string, json: string) => Promise<string>;
   saveResponseFileToRunLocation: (fileId: string, json: string) => Promise<string>;
 };
@@ -44,6 +45,22 @@ export async function loadHistory(fileId: string, filePath: string | undefined, 
   }
 
   return [];
+}
+
+export async function clearHistory(
+  fileId: string,
+  filePath: string | undefined,
+  deps: HistoryStorageDeps
+): Promise<void> {
+  if (!fileId) {
+    return;
+  }
+  try {
+    await deps.backend.clearFileHistory(fileId, filePath || '');
+  } catch (error) {
+    deps.log?.error?.('Error clearing history for file', fileId, error);
+    throw error;
+  }
 }
 
 export async function addToHistory(

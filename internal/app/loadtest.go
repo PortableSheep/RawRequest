@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"math"
 	"math/rand"
 	"sort"
@@ -10,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"rawrequest/internal/engine"
 	lt "rawrequest/internal/loadtest"
 	"rawrequest/internal/loadtestbridge"
 	lp "rawrequest/internal/loadtestpayload"
@@ -37,36 +39,44 @@ type loadTestResults struct {
 	Adaptive            *lt.AdaptiveSummary `json:"adaptive,omitempty"`
 }
 
-func (a *App) startLoadTest(requestID, method, url, headersJSON, body, loadConfigJSON string) error {
-	requestID, method, url, err := loadtestbridge.NormalizeStartArgs(requestID, method, url)
+func (a *App) startLoadTest(payload runPayload, loadConfigJSON string) error {
+	if payload.ID == "" {
+		return errors.New("missing request id")
+	}
+	cfg, err := loadtestbridge.ParseAndNormalizeConfig(loadConfigJSON)
 	if err != nil {
 		return err
 	}
-
-	norm, err := loadtestbridge.ParseAndNormalizeConfig(loadConfigJSON)
+	req, err := payload.selected()
 	if err != nil {
 		return err
 	}
+	in, err := a.newRunner(payload).PrepareLoad(req)
+	if err != nil {
+		return err
+	}
+	if in.Transport, err = engine.NewTransport(in.Options); err != nil {
+		return err
+	}
 
-	ctx, release := a.cancels.Track(context.Background(), requestID)
-
+	ctx, release := a.cancels.Track(context.Background(), payload.ID)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
 				a.emitEvent(loadTestErrorEventName, map[string]any{
-					"requestId": requestID,
+					"requestId": payload.ID,
 					"message":   "Load test panicked",
 				})
 			}
+			in.Transport.CloseIdleConnections()
 			release()
 		}()
-		a.runLoadTest(ctx, requestID, method, url, headersJSON, body, norm)
+		a.runLoadTest(ctx, payload.ID, in, cfg)
 	}()
-
 	return nil
 }
 
-func (a *App) runLoadTest(ctx context.Context, requestID, method, url, headersJSON, body string, cfg lt.NormalizedConfig) {
+func (a *App) runLoadTest(ctx context.Context, requestID string, in engine.Input, cfg lt.NormalizedConfig) {
 	start := time.Now()
 	startMs := start.UnixMilli()
 	var plannedDurationMs *int64
@@ -255,13 +265,14 @@ func (a *App) runLoadTest(ctx context.Context, requestID, method, url, headersJS
 				return
 			}
 
-			res := a.performRequest(ctx, "", method, url, headersJSON, body, 0)
-			if res == requestCancelledResponse {
+			sentAt := time.Now()
+			out, _ := engine.Do(ctx, in) // failures count as status 0
+			if ctx.Err() != nil {
 				return
 			}
-			status, timingMs := lt.ParseStatusAndTiming(res)
+			status, timingMs := out.StatusCode, out.Timing.Total
 			if timingMs <= 0 {
-				timingMs = time.Since(start).Milliseconds()
+				timingMs = time.Since(sentAt).Milliseconds()
 			}
 
 			totalSent.Add(1)
