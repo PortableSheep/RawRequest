@@ -318,3 +318,56 @@ func TestFlowDirectivesRejectTrailingComments(t *testing.T) {
 		t.Errorf("a # inside a value is fine: %+v", d)
 	}
 }
+
+// @save paths can contain values from a response, and request files are
+// shared, so nothing may be written outside the workspace.
+func TestSaveStaysInsideTheWorkspace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"../../escaped.txt"}`))
+	}))
+	defer server.Close()
+	root := t.TempDir()
+	dir := filepath.Join(root, "ws", "api")
+	outsideDir := filepath.Join(root, "elsewhere")
+	for _, d := range []string{dir, outsideDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(dir, "a.http")
+	linked := os.Symlink(outsideDir, filepath.Join(dir, "link")) == nil
+
+	content := "@name first\nGET " + server.URL + "\n\n###\n@depends first\n@save ./{{first.response.body.name}}\nGET " + server.URL +
+		"\n\n###\n@save " + filepath.Join(outsideDir, "abs.txt") + "\nGET " + server.URL +
+		"\n\n###\n@save ./link/through-link.txt\nGET " + server.URL +
+		"\n\n###\n@save ../shared/ok.json\nGET " + server.URL + "\n"
+
+	// Without a workspace, only the file's own folder is allowed.
+	results, _ := runText(t, content, &Options{File: file})
+	for i, r := range results[1:] {
+		if len(r.Warnings) == 0 || !strings.Contains(strings.Join(r.Warnings, " "), "must be inside") {
+			t.Errorf("request %d should have been refused: %v", i+2, r.Warnings)
+		}
+	}
+	for _, p := range []string{filepath.Join(root, "ws", "escaped.txt"), filepath.Join(root, "escaped.txt"), filepath.Join(outsideDir, "abs.txt"), filepath.Join(outsideDir, "through-link.txt"), filepath.Join(root, "ws", "shared", "ok.json")} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s was written", p)
+		}
+	}
+	if !linked {
+		t.Log("symlinks are not available here; the link case only checked the refusal message")
+	}
+
+	// With the workspace as the root, a sibling folder inside it is fine.
+	parsed := ParseHttpFile(content)
+	runner := NewRunner(&Options{File: file}, "test")
+	runner.LoadFile(parsed)
+	runner.UseWorkspace(filepath.Join(root, "ws"), nil)
+	if _, err := RunRequests(parsed.Requests, runner, []int{4}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "ws", "shared", "ok.json")); err != nil || !strings.Contains(string(data), "escaped") {
+		t.Errorf("a path inside the workspace should be written: %v", err)
+	}
+}

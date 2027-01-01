@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -384,6 +385,56 @@ func (r *Runner) checkOpenAPI(req Request, sentURL string, result *ResponseResul
 	return out
 }
 
+// saveTarget turns an @save path into the file to write. The path may contain
+// values from a response, and request files are shared between people, so a
+// file may only be written below the workspace (or, without one, below the
+// request file's folder). Links are followed before the check.
+func (r *Runner) saveTarget(target string) (string, error) {
+	outside := errors.New("the file must be inside the folder of the request file or its workspace")
+	base := absClean(r.baseDir)
+	if filepath.IsAbs(target) {
+		return "", outside
+	}
+	target = filepath.Join(base, target)
+	top := base
+	if r.wsRoot != "" {
+		if root := absClean(r.wsRoot); isBelow(root, base) {
+			top = root
+		}
+	}
+	if real, err := filepath.EvalSymlinks(top); err == nil {
+		top = real
+	}
+	// Resolve the part of the path that already exists; the rest is created.
+	existing, rest := target, ""
+	for {
+		if real, err := filepath.EvalSymlinks(existing); err == nil {
+			existing = real
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return "", outside
+		}
+		rest = filepath.Join(filepath.Base(existing), rest)
+		existing = parent
+	}
+	final := filepath.Join(existing, rest)
+	if final == top || !isBelow(top, final) {
+		return "", outside
+	}
+	if info, err := os.Lstat(final); err == nil && !info.Mode().IsRegular() {
+		return "", errors.New(filepath.Base(final) + " exists and is not an ordinary file")
+	}
+	return final, nil
+}
+
+// isBelow reports whether path is dir or inside it.
+func isBelow(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && (rel == "." || filepath.IsLocal(rel))
+}
+
 // saveBody implements @save. It returns a warning when it could not.
 func (r *Runner) saveBody(req Request, result *ResponseResult, responses map[string]map[string]interface{}) string {
 	target := strings.TrimSpace(tpl.ResolveDynamic(r.resolve(unquote(req.Save), responses)))
@@ -396,8 +447,9 @@ func (r *Runner) saveBody(req Request, result *ResponseResult, responses map[str
 	if len(tpl.Unresolved(target)) > 0 {
 		return "@save: no value for a placeholder in " + target
 	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(r.baseDir, target)
+	target, err := r.saveTarget(target)
+	if err != nil {
+		return "@save: " + err.Error()
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return "@save: " + err.Error()

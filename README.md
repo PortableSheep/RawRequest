@@ -251,7 +251,8 @@ GET {{baseUrl}}/jobs/{{start.response.body.id}}
 
 `@expect` takes `== != < <= > >= contains matches exists` (and `not`) on
 `status`, `time`, `size`, `header <Name>`, `body` and `body.path[0].field`.
-`@skip` leaves a request out. Scripts can share code with
+`@skip` leaves a request out. `@save` only writes inside the request file's
+folder or its workspace. Scripts can share code with
 `require('./lib/sign.js')` and make a request of their own with
 `sendRequest(url)` or `sendRequest({ method, url, headers, body })`.
 
