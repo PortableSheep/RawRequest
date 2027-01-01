@@ -1,0 +1,41 @@
+### Plain GET with a query string continued over lines
+# @name get
+@expect status == 200
+@expect body.method == GET
+@expect body.query.page == 2
+@expect body.query.size == 20
+@expect header Content-Type contains json
+@expect time < 5000
+GET {{baseUrl}}/echo
+  ?page=2
+  &size=20
+Accept: application/json
+
+### POST with a JSON body
+@name post
+@expect status == 200
+@expect body.method == POST
+@expect body.json.name == Ada
+@expect body.json.tags[1] == b
+@expect body.headers.content-type == application/json
+POST {{baseUrl}}/echo
+Content-Type: application/json
+
+{
+  "name": "Ada",
+  "tags": ["a", "b"]
+}
+
+### Other methods reach the server unchanged
+@expect body.method == PATCH
+PATCH {{baseUrl}}/echo
+
+###
+@expect body.method == DELETE
+DELETE {{baseUrl}}/echo
+
+### A 404 the file says it expects is still a failed request unless checked
+@name teapot
+@expect status == 200
+@expect body.status == 200
+GET {{baseUrl}}/status/200

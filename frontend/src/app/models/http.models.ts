@@ -14,6 +14,14 @@ export interface Request {
   noHistory?: boolean;
   isMock?: boolean;
   options?: RequestOptions;
+  /** Flow control and checks, as written; the service interprets them (internal/cli/flow.go). */
+  retry?: string;
+  delay?: string;
+  if?: string;
+  skip?: boolean;
+  expect?: string[];
+  save?: string;
+  openapi?: string;
 }
 
 /** Transport settings from @directives; mirrors engine.Options in Go. */
@@ -247,6 +255,16 @@ export interface ResponseData {
   noHistory?: boolean;
 }
 
+/** What the environment files around a request file define. Private values arrive masked. */
+export interface SharedEnv {
+  /** The sidebar folder the search stopped at; empty when the file is outside it. */
+  root: string;
+  files: string[];
+  problems: string[];
+  environments: { [env: string]: { [key: string]: string } };
+  variables: { [key: string]: string };
+}
+
 export interface FileTab {
   id: string;
   name: string;
@@ -257,6 +275,8 @@ export interface FileTab {
   responseData: { [requestIndex: number]: ResponseData };
   groups: string[];
   selectedEnv?: string;
+  /** From `http-client.env.json`, `_env.http` and `.env` files; see utils/shared-env.ts. */
+  shared?: SharedEnv;
   displayName?: string;
   filePath?: string;  // Full path to the file on disk (if opened from file system)
   savedContent?: string; // Content of the file as saved on disk (used to track dirty state)

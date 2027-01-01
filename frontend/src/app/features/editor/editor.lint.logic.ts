@@ -143,6 +143,10 @@ export function collectUnknownDependsDiagnostics(params: {
     const dependsName = String(params.requests[i]?.depends || '').trim();
     if (!dependsName) continue;
     if (params.nameToIndex.has(dependsName)) continue;
+    // "../auth/login.http#login" names a request in another file, and a
+    // comma separates several targets; the service checks those when it runs.
+    const targets = dependsName.split(',').map((t) => t.trim()).filter(Boolean);
+    if (targets.every((t) => params.nameToIndex.has(t) || /^[^#]+#.+$/.test(t))) continue;
 
     const token = params.dependsTokenByRequestIndex[i];
     const from = token?.from ?? 0;

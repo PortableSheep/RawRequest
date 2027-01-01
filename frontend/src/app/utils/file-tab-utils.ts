@@ -1,4 +1,5 @@
 import type { FileTab } from '../models/http.models';
+import { envNamesOf } from './shared-env';
 
 export function generateFileId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -18,7 +19,7 @@ export function isFileDirty(file: FileTab | null | undefined): boolean {
 }
 
 export function normalizeFileTab(file: FileTab): FileTab {
-  const envNames = Object.keys(file.environments || {});
+  const envNames = envNamesOf(file);
   let selectedEnv = file.selectedEnv ?? '';
 
   if (selectedEnv && !envNames.includes(selectedEnv)) {

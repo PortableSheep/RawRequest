@@ -1,0 +1,362 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "RawRequest HTTP",
+  "scopeName": "source.rawrequest-http",
+  "patterns": [
+    {
+      "include": "#separator"
+    },
+    {
+      "include": "#commented-directive"
+    },
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#script-percent"
+    },
+    {
+      "include": "#script-braces"
+    },
+    {
+      "include": "#script-marker"
+    },
+    {
+      "include": "#env"
+    },
+    {
+      "include": "#directive"
+    },
+    {
+      "include": "#variable"
+    },
+    {
+      "include": "#request-line"
+    },
+    {
+      "include": "#json-body"
+    },
+    {
+      "include": "#header"
+    },
+    {
+      "include": "#placeholder"
+    }
+  ],
+  "repository": {
+    "separator": {
+      "match": "^\\s*(#{3,})\\s*(?:((?:name|depends|group|tab):|@group:?)\\s*)?(.*?)\\s*(#{3,})?\\s*$",
+      "name": "meta.separator.rawrequest",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.heading.rawrequest"
+        },
+        "2": {
+          "name": "keyword.other.directive.rawrequest"
+        },
+        "3": {
+          "name": "markup.heading.rawrequest entity.name.section.rawrequest"
+        },
+        "4": {
+          "name": "punctuation.definition.heading.rawrequest"
+        }
+      }
+    },
+    "comment": {
+      "match": "^\\s*((#|//).*)$",
+      "captures": {
+        "1": {
+          "name": "comment.line.rawrequest"
+        },
+        "2": {
+          "name": "punctuation.definition.comment.rawrequest"
+        }
+      }
+    },
+    "script-percent": {
+      "begin": "^\\s*([<>])\\s*(\\{%)",
+      "end": "%\\}",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.operator.script.rawrequest"
+        },
+        "2": {
+          "name": "punctuation.section.embedded.begin.rawrequest"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.rawrequest"
+        }
+      },
+      "name": "meta.script.rawrequest",
+      "contentName": "meta.embedded.block.javascript",
+      "patterns": [
+        {
+          "include": "source.js"
+        }
+      ]
+    },
+    "script-braces": {
+      "begin": "^\\s*([<>])\\s*(\\{)(?!\\{)",
+      "end": "\\}",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.operator.script.rawrequest"
+        },
+        "2": {
+          "name": "punctuation.section.embedded.begin.rawrequest"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.rawrequest"
+        }
+      },
+      "name": "meta.script.rawrequest",
+      "contentName": "meta.embedded.block.javascript",
+      "patterns": [
+        {
+          "include": "source.js"
+        }
+      ]
+    },
+    "script-marker": {
+      "begin": "^\\s*([<>])\\s*$",
+      "end": "(?<=\\})|^(?=\\s*[^\\s{])",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.operator.script.rawrequest"
+        }
+      },
+      "name": "meta.script.rawrequest",
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.begin.rawrequest"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.end.rawrequest"
+            }
+          },
+          "contentName": "meta.embedded.block.javascript",
+          "patterns": [
+            {
+              "include": "source.js"
+            }
+          ]
+        }
+      ]
+    },
+    "env": {
+      "match": "^\\s*(@env)(\\.)([\\w-]+)(\\.)([\\w.-]+)\\s*(=)?\\s*(.*)$",
+      "name": "meta.environment.rawrequest",
+      "captures": {
+        "1": {
+          "name": "keyword.other.directive.rawrequest"
+        },
+        "2": {
+          "name": "punctuation.accessor.rawrequest"
+        },
+        "3": {
+          "name": "entity.name.namespace.rawrequest"
+        },
+        "4": {
+          "name": "punctuation.accessor.rawrequest"
+        },
+        "5": {
+          "name": "variable.other.constant.rawrequest"
+        },
+        "6": {
+          "name": "keyword.operator.assignment.rawrequest"
+        },
+        "7": {
+          "name": "string.unquoted.rawrequest",
+          "patterns": [
+            {
+              "include": "#placeholder"
+            }
+          ]
+        }
+      }
+    },
+    "directive": {
+      "match": "^\\s*(@(?:name|depends|group|load|timeout|no-history|no-redirect|no-cookies|no-cookie-jar|insecure|proxy|ca|cert|proto|auth|mock|mockinit|retry|delay|if|skip|expect|save|openapi|tab))(?=\\s|$)(?!\\s*=)\\s*(.*)$",
+      "name": "meta.directive.rawrequest",
+      "captures": {
+        "1": {
+          "name": "keyword.other.directive.rawrequest"
+        },
+        "2": {
+          "name": "string.unquoted.rawrequest",
+          "patterns": [
+            {
+              "include": "#placeholder"
+            }
+          ]
+        }
+      }
+    },
+    "variable": {
+      "match": "^\\s*(@)([\\w.-]+)\\s*(=)\\s*(.*)$",
+      "name": "meta.variable.rawrequest",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.variable.rawrequest"
+        },
+        "2": {
+          "name": "variable.other.constant.rawrequest"
+        },
+        "3": {
+          "name": "keyword.operator.assignment.rawrequest"
+        },
+        "4": {
+          "name": "string.unquoted.rawrequest",
+          "patterns": [
+            {
+              "include": "#placeholder"
+            }
+          ]
+        }
+      }
+    },
+    "request-line": {
+      "match": "^\\s*(?i:(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE|CONNECT|GRAPHQL|WEBSOCKET|WS|GRPC))\\s+(\\S.*?)(?:\\s+(HTTP/\\d(?:\\.\\d)?))?\\s*$",
+      "name": "meta.request-line.rawrequest",
+      "captures": {
+        "1": {
+          "name": "keyword.control.method.rawrequest"
+        },
+        "2": {
+          "name": "string.unquoted.url.rawrequest",
+          "patterns": [
+            {
+              "include": "#placeholder"
+            }
+          ]
+        },
+        "3": {
+          "name": "constant.language.protocol.rawrequest"
+        }
+      }
+    },
+    "json-body": {
+      "begin": "^\\s*(?=\\{(?![{%])|\\[)",
+      "end": "(?<=[}\\]])\\s*$|^(?=\\s*###)",
+      "name": "meta.body.json.rawrequest",
+      "contentName": "meta.embedded.block.json",
+      "patterns": [
+        {
+          "include": "source.json"
+        }
+      ]
+    },
+    "header": {
+      "match": "^([A-Za-z0-9!#$%&'*+.^_`|~-]+)\\s*(:)\\s*(.*)$",
+      "name": "meta.header.rawrequest",
+      "captures": {
+        "1": {
+          "name": "entity.name.tag.header.rawrequest"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.rawrequest"
+        },
+        "3": {
+          "name": "string.unquoted.header-value.rawrequest",
+          "patterns": [
+            {
+              "include": "#placeholder"
+            }
+          ]
+        }
+      }
+    },
+    "placeholder": {
+      "patterns": [
+        {
+          "match": "(\\{\\{)\\s*(\\$[A-Za-z_]\\w*)([^}]*)(\\}\\})",
+          "name": "meta.placeholder.dynamic.rawrequest",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.template-expression.begin.rawrequest"
+            },
+            "2": {
+              "name": "support.function.dynamic.rawrequest"
+            },
+            "3": {
+              "name": "constant.other.argument.rawrequest"
+            },
+            "4": {
+              "name": "punctuation.definition.template-expression.end.rawrequest"
+            }
+          }
+        },
+        {
+          "match": "(\\{\\{)\\s*(secret)(:)([^}]*)(\\}\\})",
+          "name": "meta.placeholder.secret.rawrequest",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.template-expression.begin.rawrequest"
+            },
+            "2": {
+              "name": "storage.type.secret.rawrequest"
+            },
+            "3": {
+              "name": "punctuation.separator.rawrequest"
+            },
+            "4": {
+              "name": "variable.other.secret.rawrequest"
+            },
+            "5": {
+              "name": "punctuation.definition.template-expression.end.rawrequest"
+            }
+          }
+        },
+        {
+          "match": "(\\{\\{)([^}]*)(\\}\\})",
+          "name": "meta.placeholder.rawrequest",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.template-expression.begin.rawrequest"
+            },
+            "2": {
+              "name": "variable.other.placeholder.rawrequest"
+            },
+            "3": {
+              "name": "punctuation.definition.template-expression.end.rawrequest"
+            }
+          }
+        }
+      ]
+    },
+    "commented-directive": {
+      "match": "^\\s*(#|//)\\s*(@(?:name|no-redirect|no-cookie-jar))(?=\\s|$)\\s*(.*)$",
+      "name": "comment.line.directive.rawrequest",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.comment.rawrequest"
+        },
+        "2": {
+          "name": "keyword.other.directive.rawrequest"
+        },
+        "3": {
+          "name": "entity.name.function.rawrequest"
+        }
+      }
+    }
+  },
+  "injections": {
+    "L:source.rawrequest-http meta.embedded.block.json string": {
+      "patterns": [
+        {
+          "include": "#placeholder"
+        }
+      ]
+    }
+  }
+}

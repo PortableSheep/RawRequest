@@ -1,0 +1,6 @@
+# expect-output: Script error
+GET {{baseUrl}}/echo
+
+> {
+  thisFunctionDoesNotExist();
+}

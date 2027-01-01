@@ -22,8 +22,20 @@ export function CreateHttpFile(arg1, arg2) {
   return window['go']['app']['App']['CreateHttpFile'](arg1, arg2);
 }
 
+export function CreateWorkspaceFolder(arg1, arg2) {
+  return window['go']['app']['App']['CreateWorkspaceFolder'](arg1, arg2);
+}
+
 export function DeleteSecret(arg1, arg2) {
   return window['go']['app']['App']['DeleteSecret'](arg1, arg2);
+}
+
+export function DeleteWorkspaceFile(arg1, arg2) {
+  return window['go']['app']['App']['DeleteWorkspaceFile'](arg1, arg2);
+}
+
+export function DuplicateWorkspaceFile(arg1, arg2) {
+  return window['go']['app']['App']['DuplicateWorkspaceFile'](arg1, arg2);
 }
 
 export function EnsureServiceRunning(arg1) {
@@ -70,6 +82,10 @@ export function GetVaultInfo() {
   return window['go']['app']['App']['GetVaultInfo']();
 }
 
+export function GetWorkspaceEnv(arg1, arg2) {
+  return window['go']['app']['App']['GetWorkspaceEnv'](arg1, arg2);
+}
+
 export function HasMasterPassword() {
   return window['go']['app']['App']['HasMasterPassword']();
 }
@@ -86,6 +102,10 @@ export function IsFirstRun() {
   return window['go']['app']['App']['IsFirstRun']();
 }
 
+export function LintHttp(arg1) {
+  return window['go']['app']['App']['LintHttp'](arg1);
+}
+
 export function ListReleases() {
   return window['go']['app']['App']['ListReleases']();
 }
@@ -96,6 +116,10 @@ export function ListSecrets() {
 
 export function ListWorkspace(arg1) {
   return window['go']['app']['App']['ListWorkspace'](arg1);
+}
+
+export function ListWorkspaceFolders(arg1) {
+  return window['go']['app']['App']['ListWorkspaceFolders'](arg1);
 }
 
 export function LoadFileHistory(arg1) {
@@ -124,6 +148,10 @@ export function MarkFirstRunComplete() {
 
 export function MigrateResponsesFromRunLocationToHttpFile(arg1, arg2) {
   return window['go']['app']['App']['MigrateResponsesFromRunLocationToHttpFile'](arg1, arg2);
+}
+
+export function MoveWorkspaceFile(arg1, arg2, arg3) {
+  return window['go']['app']['App']['MoveWorkspaceFile'](arg1, arg2, arg3);
 }
 
 export function OpenFileDialog() {
@@ -160,6 +188,10 @@ export function RecordDiagnosticLog(arg1, arg2) {
 
 export function RecordScriptLog(arg1, arg2, arg3) {
   return window['go']['app']['App']['RecordScriptLog'](arg1, arg2, arg3);
+}
+
+export function RenameWorkspaceFile(arg1, arg2, arg3) {
+  return window['go']['app']['App']['RenameWorkspaceFile'](arg1, arg2, arg3);
 }
 
 export function ResetVault() {
@@ -236,4 +268,8 @@ export function VerifyMasterPassword(arg1) {
 
 export function WatchFiles(arg1) {
   return window['go']['app']['App']['WatchFiles'](arg1);
+}
+
+export function WorkspaceGitStatus(arg1) {
+  return window['go']['app']['App']['WorkspaceGitStatus'](arg1);
 }

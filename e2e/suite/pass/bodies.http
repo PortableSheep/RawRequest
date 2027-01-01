@@ -1,0 +1,40 @@
+### Form
+@expect body.form.a == 1
+@expect body.form.b == two words
+POST {{baseUrl}}/form
+Content-Type: application/x-www-form-urlencoded
+
+a=1&b=two+words
+
+### Body from a file
+@expect body.body == hello from a file
+POST {{baseUrl}}/echo
+Content-Type: text/plain
+
+< ./fixtures/hello.txt
+
+### Multipart with a file part
+@expect body.fields.title == Greeting
+@expect body.files.upload == hello from a file
+POST {{baseUrl}}/upload
+Content-Type: multipart/form-data; boundary=e2eboundary
+
+--e2eboundary
+Content-Disposition: form-data; name="title"
+
+Greeting
+--e2eboundary
+Content-Disposition: form-data; name="upload"; filename="hello.txt"
+Content-Type: text/plain
+
+< ./fixtures/hello.txt
+--e2eboundary--
+
+### GraphQL
+@expect body.query contains user(id
+@expect body.variables.id == 7
+GRAPHQL {{baseUrl}}/graphql
+
+query User($id: ID!) { user(id: $id) { name } }
+
+{ "id": "7" }

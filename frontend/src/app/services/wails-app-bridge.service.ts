@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import type { ParserDiagnostic } from './app-bridge.contract';
 import type { app as AppModels, importers as ImportersModels } from '@wailsjs/go/models';
 import type { AppBridgeContract } from './app-bridge.contract';
 
@@ -53,9 +54,54 @@ export class WailsAppBridgeService implements AppBridgeContract {
     return ListWorkspace(dir);
   }
 
+  async lintHttp(content: string) {
+    const { LintHttp } = await import('@wailsjs/go/app/App');
+    return (await LintHttp(content)) as ParserDiagnostic[];
+  }
+
+  async getWorkspaceEnv(filePath: string, workspaceRoot: string) {
+    const { GetWorkspaceEnv } = await import('@wailsjs/go/app/App');
+    return GetWorkspaceEnv(filePath, workspaceRoot);
+  }
+
   async createHttpFile(dir: string, name: string): Promise<string> {
     const { CreateHttpFile } = await import('@wailsjs/go/app/App');
     return CreateHttpFile(dir, name);
+  }
+
+  async renameWorkspaceFile(dir: string, path: string, newName: string): Promise<string> {
+    const { RenameWorkspaceFile } = await import('@wailsjs/go/app/App');
+    return RenameWorkspaceFile(dir, path, newName);
+  }
+
+  async moveWorkspaceFile(dir: string, path: string, folder: string): Promise<string> {
+    const { MoveWorkspaceFile } = await import('@wailsjs/go/app/App');
+    return MoveWorkspaceFile(dir, path, folder);
+  }
+
+  async duplicateWorkspaceFile(dir: string, path: string): Promise<string> {
+    const { DuplicateWorkspaceFile } = await import('@wailsjs/go/app/App');
+    return DuplicateWorkspaceFile(dir, path);
+  }
+
+  async deleteWorkspaceFile(dir: string, path: string): Promise<string> {
+    const { DeleteWorkspaceFile } = await import('@wailsjs/go/app/App');
+    return DeleteWorkspaceFile(dir, path);
+  }
+
+  async createWorkspaceFolder(dir: string, name: string): Promise<string> {
+    const { CreateWorkspaceFolder } = await import('@wailsjs/go/app/App');
+    return CreateWorkspaceFolder(dir, name);
+  }
+
+  async listWorkspaceFolders(dir: string): Promise<string[]> {
+    const { ListWorkspaceFolders } = await import('@wailsjs/go/app/App');
+    return (await ListWorkspaceFolders(dir)) ?? [];
+  }
+
+  async workspaceGitStatus(dir: string): Promise<Record<string, string>> {
+    const { WorkspaceGitStatus } = await import('@wailsjs/go/app/App');
+    return (await WorkspaceGitStatus(dir)) ?? {};
   }
 
   async openImportFilesDialog(): Promise<string[]> {

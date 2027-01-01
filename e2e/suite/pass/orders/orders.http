@@ -1,0 +1,15 @@
+### Uses the token from the login in another file
+@name me
+@depends ../auth/login.http#login
+@expect status == 200
+@expect body.user == ada
+GET {{baseUrl}}/me
+Authorization: Bearer {{login.response.body.token}}
+X-Logged-In-As: {{loggedInAs}}
+
+### A chain inside this file, reading an earlier response
+@name again
+@depends me
+@expect body.headers.x-user == ada
+GET {{baseUrl}}/echo
+X-User: {{me.response.body.user}}

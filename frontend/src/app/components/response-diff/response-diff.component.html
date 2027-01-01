@@ -1,0 +1,86 @@
+<section class="diff" aria-label="Changes since an earlier response" (keydown.escape)="close($event)">
+  <div class="diff__bar">
+    <label class="diff__label" [attr.for]="id + '-run'">Compare with</label>
+    <select #picker class="diff__input diff__run" [id]="id + '-run'" (change)="chosenId.set(picker.value)">
+      @for (option of options(); track option.id) {
+        <option [value]="option.id" [selected]="option.id === baseline()?.id">{{ option.label }}</option>
+      }
+    </select>
+    @if (isJson()) {
+      <input type="text" class="diff__input diff__ignore rr-mono" placeholder="Ignore fields: id, meta.requestId" aria-label="JSON fields to ignore"
+        title="A name such as id is ignored wherever it appears. A path such as meta.requestId is matched from the top."
+        autocomplete="off" spellcheck="false" [value]="ignoreText()" (input)="ignoreText.set($any($event.target).value)" />
+    }
+    <span class="diff__space"></span>
+    <button type="button" class="rr-btn rr-btn--ghost" title="Esc" (click)="close()">Done</button>
+  </div>
+
+  @if (comparison(); as result) {
+    <div class="diff__scroll">
+      <h4 [id]="id + '-status'">Status</h4>
+      <p class="diff__facts">
+        @if (result.status.changed) {
+          <span [class]="statusClass('before')">{{ result.status.before }}</span>
+          <span aria-hidden="true">→</span><span class="rr-sr-only">changed to</span>
+          <span [class]="statusClass('after')">{{ result.status.after }}</span>
+        } @else {
+          <span [class]="statusClass('after')">{{ result.status.after }}</span>
+          <span class="diff__muted">Unchanged</span>
+        }
+        <span class="diff__muted diff__numbers">{{ result.time.before }} ms → {{ result.time.after }} ms</span>
+      </p>
+
+      <h4 [id]="id + '-headers'">Headers</h4>
+      @if (headerRows().length) {
+        <table class="diff-headers" [attr.aria-labelledby]="id + '-headers'">
+          <thead>
+            <tr><th scope="col">Header</th><th scope="col">Change</th><th scope="col">Before</th><th scope="col">Now</th></tr>
+          </thead>
+          <tbody>
+            @for (row of headerRows(); track row.name) {
+              <tr [attr.data-kind]="row.kind">
+                <th scope="row">{{ row.name }}</th>
+                <td class="diff-headers__kind">{{ row.kind === 'added' ? 'Added' : row.kind === 'removed' ? 'Removed' : 'Changed' }}</td>
+                <td class="diff-headers__before">{{ row.before ?? '' }}</td>
+                <td class="diff-headers__after">{{ row.after ?? '' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      } @else {
+        <p class="diff__muted">No headers changed.</p>
+      }
+      @if (result.headers.volatile.length) {
+        <button type="button" class="diff__link" [attr.aria-expanded]="showVolatile()" (click)="showVolatile.set(!showVolatile())">
+          {{ showVolatile() ? 'Hide' : 'Show' }} {{ result.headers.volatile.length }} that {{ result.headers.volatile.length === 1 ? 'changes' : 'change' }} on every run, such as Date
+        </button>
+      }
+
+      <h4 [id]="id + '-body'">Body</h4>
+      <p class="diff__note" role="status">{{ bodyNote() }}</p>
+      @if (rows().length) {
+        <ol #list class="lines" tabindex="-1" [attr.aria-labelledby]="id + '-body'">
+          @for (row of rows(); track $index) {
+            @if (row.type === 'fold') {
+              <li class="lines__fold">
+                <button type="button" (click)="expand(row.id, list)">Show {{ row.count }} unchanged lines</button>
+              </li>
+            } @else {
+              <li class="lines__row" [attr.data-kind]="row.line.kind">
+                <span class="lines__number" aria-hidden="true">{{ row.line.oldLine ?? '' }}</span>
+                <span class="lines__number" aria-hidden="true">{{ row.line.newLine ?? '' }}</span>
+                <span class="lines__sign" aria-hidden="true">{{ row.line.kind === 'added' ? '+' : row.line.kind === 'removed' ? '−' : '' }}</span>
+                <span class="lines__text">@if (row.line.kind !== 'unchanged') {<span class="rr-sr-only">{{ row.line.kind === 'added' ? 'Added: ' : 'Removed: ' }}</span>}{{ row.text }}</span>
+              </li>
+            }
+          }
+        </ol>
+        @if (moreRows()) {
+          <button type="button" class="diff__link" (click)="rowLimit.set(rowLimit() + rowPage)">Show more ({{ moreRows() }} rows left)</button>
+        }
+      }
+    </div>
+  } @else {
+    <p class="diff__muted diff__scroll">There is no earlier response to compare with.</p>
+  }
+</section>

@@ -1,0 +1,34 @@
+### Scripts: shared module, a request of their own, and assertions
+@name scripted
+POST {{baseUrl}}/echo
+Content-Type: application/json
+
+< {
+  const { sign } = require('./lib/sign.js');
+  setHeader('X-Signature', sign('payload'));
+  const total = sendRequest('{{baseUrl}}/total');
+  setVar('totalFromScript', String(total.json.total));
+  setHeader('X-Total', getVar('totalFromScript'));
+}
+
+{ "n": 1 }
+
+> {
+  assert(response.status === 200, 'status is 200');
+  assert(/^v1-[0-9a-f]{12}$/.test(response.json.headers['x-signature']), 'signed by the shared module');
+  assert(response.json.headers['x-total'] === '3', 'value from sendRequest reached the header');
+  assert(btoa('a') === 'YQ==', 'btoa');
+  setVar('fromPost', 'yes');
+}
+
+### Postman-style tests keep working after an import
+@depends scripted
+@expect body.headers.x-from-post == yes
+GET {{baseUrl}}/echo
+X-From-Post: {{fromPost}}
+
+> {
+  pm.test('status is 200', function () {
+    pm.expect(pm.response.code).to.equal(200);
+  });
+}

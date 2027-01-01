@@ -24,7 +24,7 @@ const GLOBAL_VAR = /^@([\w.-]+)\s*=?\s*(.*)$/;
 const ASSIGNMENT = /^@[\w.-]+\s*=/;
 const HEADER = /^([A-Za-z0-9!#$%&'*+.^_`|~-]+)\s*:\s*(.*)$/;
 const DIRECTIVE =
-  /^@(name|depends|group|load|timeout|no-history|no-redirect|no-cookies|no-cookie-jar|insecure|proxy|ca|cert|proto|auth|mock|mockinit)(\s|$)/;
+  /^@(name|depends|group|load|timeout|no-history|no-redirect|no-cookies|no-cookie-jar|insecure|proxy|ca|cert|proto|auth|mock|mockinit|retry|delay|if|skip|expect|save|openapi)(\s|$)/;
 const COMMENTED_DIRECTIVE = /^(?:#|\/\/)\s*@(name\s+\S|no-redirect\s*$|no-cookie-jar\s*$)/;
 const TOKEN = /(?:\{\{[^}]*\}\}|"[^"]*"|'[^']*'|[^\s"'])+|["']\S*/g;
 
@@ -293,6 +293,13 @@ class HttpFileParser {
       }
       case 'proto': set({ proto: unquote(value) }); break;
       case 'auth': set({ auth: tokenize(value) }); break;
+      case 'retry': this.pending.retry = value; break;
+      case 'delay': this.pending.delay = value; break;
+      case 'if': this.pending.if = value; break;
+      case 'skip': this.pending.skip = true; break;
+      case 'expect': this.pending.expect = [...(this.pending.expect ?? []), value]; break;
+      case 'save': this.pending.save = value; break;
+      case 'openapi': this.pending.openapi = value; break;
       case 'mock': this.pending.isMock = true; break;
       case 'mockinit':
         this.finalize();

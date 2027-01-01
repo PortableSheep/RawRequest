@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, output, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, output, signal, untracked, viewChild } from '@angular/core';
 import type { ChainEntryPreview } from '../../models/http.models';
 import { LiveSessionService } from '../../services/live-session.service';
 import { RequestExecutionService } from '../../services/request-execution.service';
@@ -6,8 +6,10 @@ import { ToastService } from '../../services/toast.service';
 import { PanelVisibilityService } from '../../services/panel-visibility.service';
 import { WorkspaceStateService } from '../../services/workspace-state.service';
 import { shortcutHint } from '../../logic/app/shortcut-catalog';
+import { findCompareCandidates } from '../../logic/history/history-compare.logic';
 import { writeClipboardText } from '../../utils/clipboard';
 import { CODE_FORMATS, requestToCode, type CodeFormat } from '../../utils/code-export';
+import { ResponseDiffComponent } from '../response-diff/response-diff.component';
 import { VirtualResponseBodyComponent } from '../virtual-response-body/virtual-response-body.component';
 import { BodyViewComponent } from './body-view.component';
 import { HeaderTableComponent } from './header-table.component';
@@ -21,7 +23,7 @@ import {
 /** The result of the last run: its steps, and one step in detail. */
 @Component({
   selector: 'app-response-panel',
-  imports: [BodyViewComponent, HeaderTableComponent, LiveSessionComponent, TimingChartComponent, VirtualResponseBodyComponent],
+  imports: [BodyViewComponent, HeaderTableComponent, LiveSessionComponent, ResponseDiffComponent, TimingChartComponent, VirtualResponseBodyComponent],
   templateUrl: './response-panel.component.html',
   styleUrls: ['./response-panel.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -33,6 +35,8 @@ export class ResponsePanelComponent {
   readonly live = inject(LiveSessionService);
   readonly panels = inject(PanelVisibilityService);
   private readonly bodyView = viewChild(BodyViewComponent);
+  private readonly diffView = viewChild(ResponseDiffComponent);
+  private readonly compareButton = viewChild<ElementRef<HTMLButtonElement>>('compareButton');
 
   readonly replayRequest = output<ChainEntryPreview>();
 
@@ -52,6 +56,13 @@ export class ResponsePanelComponent {
   readonly entry = computed(() => this.entries().find((e) => e.id === this.selectedId()) ?? this.entries().at(-1) ?? null);
   readonly tab = signal<EntryTab>('body');
   readonly tabs = computed(() => (this.entry() ? tabsForEntry(this.entry()!) : []));
+
+  /** Earlier responses to the request on screen, newest first. */
+  readonly compareCandidates = computed(() =>
+    this.responseData()?.loadTestMetrics ? [] : findCompareCandidates(this.entry(), this.ws.history()));
+  private readonly compareWanted = signal(false);
+  /** Stays on across runs, so running again shows what that run changed. */
+  readonly comparing = computed(() => this.compareWanted() && this.compareCandidates().length > 0);
 
   readonly isLoading = this.reqExec.isRequestRunningSignal;
   readonly downloadProgress = this.reqExec.downloadProgressSignal;
@@ -103,7 +114,19 @@ export class ResponsePanelComponent {
     return /\{\{secret:([^}]+)\}\}/.exec(error)?.[1].trim() ?? '';
   }
 
+  toggleCompare(): void {
+    if (this.comparing()) return this.closeCompare();
+    this.compareWanted.set(true);
+    setTimeout(() => this.diffView()?.focus());
+  }
+
+  closeCompare(): void {
+    this.compareWanted.set(false);
+    setTimeout(() => this.compareButton()?.nativeElement.focus());
+  }
+
   focusSearch(): void {
+    this.compareWanted.set(false);
     this.tab.set('body');
     setTimeout(() => this.bodyView()?.focusSearch());
   }

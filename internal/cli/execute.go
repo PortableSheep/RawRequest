@@ -31,18 +31,18 @@ type SentRequest struct {
 // ExecuteRequest performs a single request with no earlier responses to
 // refer to.
 func (r *Runner) ExecuteRequest(req Request) ResponseResult {
-	return r.executeRequest(req, nil)
+	return r.ExecuteRequestWithResponses(req, nil)
 }
 
 // ExecuteRequestWithResponses is ExecuteRequest for one step of a chain:
 // {{login.response...}} and {{requestN.response...}} resolve against
 // responses.
 func (r *Runner) ExecuteRequestWithResponses(req Request, responses map[string]map[string]interface{}) ResponseResult {
-	return r.executeRequest(req, responses)
+	return r.runFlow(req, responses, func() ResponseResult { return r.executeRequest(req, responses) })
 }
 
 func (r *Runner) executeRequest(req Request, responses map[string]map[string]interface{}) (result ResponseResult) {
-	result = ResponseResult{RequestName: req.Name, Method: req.Method, URL: req.URL, Headers: map[string]string{}}
+	result = ResponseResult{RequestName: req.Name, Line: req.Line, Method: req.Method, URL: req.URL, Headers: map[string]string{}}
 
 	headers := make(map[string]string, len(req.Headers))
 	for k, v := range req.Headers {
@@ -66,7 +66,8 @@ func (r *Runner) executeRequest(req Request, responses map[string]map[string]int
 			r.logCallback(level, source, message)
 		}
 	}
-	defer func() { result.Assertions = scriptCtx.Assertions }()
+	var checks []sr.AssertionResult
+	defer func() { result.Assertions = append(scriptCtx.Assertions, checks...) }()
 
 	// Scripts run before placeholders are resolved, so setVar in a pre-script
 	// affects the request it belongs to.
@@ -104,6 +105,9 @@ func (r *Runner) executeRequest(req Request, responses map[string]map[string]int
 	// what was meant. A body may legitimately contain template text.
 	if err := checkResolved(in); err != nil {
 		result.Error = err.Error()
+		if r.secretProblem != "" {
+			result.Error += ". " + r.secretProblem
+		}
 		return result
 	}
 	if missing := tpl.Unresolved(body); len(missing) > 0 {
@@ -166,6 +170,12 @@ func (r *Runner) executeRequest(req Request, responses map[string]map[string]int
 		}
 		scriptCtx.Variables = nil
 		r.runScript(req.PostScript, scriptCtx, "post", log)
+	}
+	checks = append(r.checkExpectations(req, &result, responses), r.checkOpenAPI(req, out.URL, &result)...)
+	if req.Save != "" {
+		if warning := r.saveBody(req, &result, responses); warning != "" {
+			result.Warnings = append(result.Warnings, warning)
+		}
 	}
 	return result
 }
@@ -232,6 +242,8 @@ func (r *Runner) runScript(raw string, ctx *sr.ExecutionContext, stage string, l
 		GetVar:            r.getVariable,
 		SetVar:            r.setFromScript,
 		AppendLog:         log,
+		ReadModule:        r.readModule,
+		Send:              r.sendFromScript,
 	})
 }
 
@@ -264,7 +276,7 @@ func (r *Runner) rememberCredentials(auth []string) {
 	switch strings.ToLower(auth[0]) {
 	case "bearer":
 		r.usedSecrets[auth[1]] = true
-	case "basic", "digest", "apikey":
+	case "basic", "digest", "ntlm", "apikey":
 		if len(auth) > 2 {
 			r.usedSecrets[auth[2]] = true
 		}

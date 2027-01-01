@@ -1,4 +1,5 @@
-import type { EditorState } from '@codemirror/state';
+import type { EditorState, Text } from '@codemirror/state';
+import type { ParserDiagnostic } from '../../services/app-bridge.contract';
 import type { EditorView } from '@codemirror/view';
 import { computeRequestBlockIndex } from './editor-request-indexer.logic';
 import { syntaxTree } from '@codemirror/language';
@@ -36,13 +37,40 @@ export type LintDeps = {
   getCurrentEnv: () => string;
   getSecrets: () => Partial<Record<string, string[]>>;
   getRequestIndexAtPos: (state: EditorState, pos: number) => number | null;
+  /** Asks the parser that runs requests; optional so tests need no backend. */
+  lintWithService?: (content: string) => Promise<ParserDiagnostic[]>;
 };
 
 export function createEditorLintExtensions(deps: LintDeps) {
-  return [
-    lintGutter(),
-    linter((view) => computeDiagnostics(view, deps), { delay: 500 })
-  ];
+  const sources = [linter((view) => computeDiagnostics(view, deps), { delay: 500 })];
+  if (deps.lintWithService) {
+    const ask = deps.lintWithService;
+    sources.push(linter(async (view) => {
+      try {
+        return toEditorDiagnostics(view.state.doc, await ask(view.state.doc.toString()));
+      } catch {
+        return []; // the editor's own checks still apply
+      }
+    }, { delay: 800 }));
+  }
+  return [lintGutter(), ...sources];
+}
+
+/** The editor already reports these itself; showing both would repeat them. */
+const COVERED_HERE = new Set(['load-unknown-key', 'bad-timeout']);
+
+/** Converts the service parser's 1-based line/column findings to document offsets. */
+export function toEditorDiagnostics(doc: Text, found: ParserDiagnostic[] | null | undefined): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  for (const d of found ?? []) {
+    if (COVERED_HERE.has(d.code) || d.line < 1 || d.line > doc.lines) continue;
+    const line = doc.line(d.line);
+    const from = Math.min(line.to, line.from + Math.max(0, d.column - 1));
+    const endLine = d.endLine >= d.line && d.endLine <= doc.lines ? doc.line(d.endLine) : line;
+    const to = Math.max(from, Math.min(endLine.to, endLine.from + Math.max(0, d.endColumn - 1)));
+    out.push({ from, to: to > from ? to : line.to, severity: d.severity === 'error' ? 'error' : 'warning', message: d.message });
+  }
+  return out;
 }
 
 export function computeDiagnostics(view: EditorView, deps: LintDeps): Diagnostic[] {

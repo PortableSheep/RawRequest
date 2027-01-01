@@ -128,7 +128,21 @@ func runFile(opts *Options, version, file string, row map[string]string, single 
 		return run, false, err
 	}
 	parsed := ParseHttpFile(string(content))
-	if len(parsed.FindRequestsByName(opts.RequestNames)) == 0 {
+	var seeds []int
+	for _, n := range opts.RequestIndexes {
+		if n > len(parsed.Requests) {
+			return run, false, fmt.Errorf("%s has %d request(s); there is no number %d", file, len(parsed.Requests), n)
+		}
+		seeds = append(seeds, n-1)
+	}
+	if len(opts.RequestNames) > 0 || len(seeds) == 0 {
+		for _, i := range parsed.findIndexesByName(opts.RequestNames) {
+			if !parsed.Requests[i].IsMock {
+				seeds = append(seeds, i)
+			}
+		}
+	}
+	if len(seeds) == 0 {
 		return run, false, nil
 	}
 
@@ -149,12 +163,17 @@ func runFile(opts *Options, version, file string, row map[string]string, single 
 		fmt.Fprintf(os.Stderr, "[%s] [%s] %s\n", source, level, message)
 	})
 	runner.LoadFile(parsed)
-	if _, ok := parsed.Environments[opts.Environment]; !ok && opts.Environment != "default" && single {
+	ws := runner.UseWorkspace(opts.Root, nil)
+	for _, problem := range ws.Problem {
+		fmt.Fprintf(os.Stderr, "Warning: %s\n", problem)
+	}
+	_, shared := ws.Environments[opts.Environment]
+	if _, ok := parsed.Environments[opts.Environment]; !ok && !shared && opts.Environment != "default" && single {
 		fmt.Fprintf(os.Stderr, "Warning: %s defines no variables for environment '%s'\n", file, opts.Environment)
 	}
 	runner.StopOnFailure(opts.Bail)
 
-	results, err := RunSelected(parsed, runner, opts.RequestNames)
+	results, err := RunRequests(parsed.Requests, runner, seeds, nil)
 	run.Results = results
 	if err != nil {
 		run.Error = err.Error()

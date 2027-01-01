@@ -9,6 +9,8 @@ export interface RunPayload {
   environment: string;
   variables: Record<string, string>;
   environments: Record<string, Record<string, string>>;
+  /** Where the service stops looking for environment files. */
+  workspaceRoot: string;
   session: Record<string, string>;
   requests: Record<string, unknown>[];
   index: number;
@@ -46,7 +48,10 @@ export function buildRunPayload(params: {
     filePath: file.filePath ?? '',
     environment: getActiveEnvNameForFile(file, currentEnv),
     variables: file.variables ?? {},
+    // Only the file's own: the service reads the environment files itself,
+    // so private values never pass through the webview.
     environments: file.environments ?? {},
+    workspaceRoot: file.shared?.root ?? '',
     session: file.sessionVariables ?? {},
     requests: file.requests.map((request) => toWireRequest(request, mockBaseUrl)),
     index,
@@ -66,6 +71,13 @@ function toWireRequest(request: Request, mockBaseUrl?: string): Record<string, u
     preScript: request.preScript,
     postScript: request.postScript,
     depends: request.depends,
+    retry: request.retry,
+    delay: request.delay,
+    if: request.if,
+    skip: request.skip,
+    expect: request.expect,
+    save: request.save,
+    openapi: request.openapi,
     options: request.options ?? {},
   };
 }

@@ -1,0 +1,90 @@
+openapi: 3.0.3
+info:
+  title: Pet Shop
+  version: 2.0.0
+servers:
+  - url: https://api.petshop.test/v2
+security:
+  - bearer: []
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      summary: List all pets
+      tags: [pets]
+      parameters:
+        - {name: limit, in: query, required: true, schema: {type: integer, example: 50}}
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Pet'}}}}}
+    put:
+      operationId: createPet
+      summary: Create or replace a pet
+      tags: [pets]
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Pet'}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Pet'}}}}
+  /animals/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: integer, example: 7}}
+    get:
+      operationId: getPet
+      summary: Get an animal
+      tags: [pets]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Pet'}}}}
+  /animals/{id}/photo:
+    post:
+      operationId: uploadPhoto
+      summary: Upload a photo
+      tags: [pets]
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, example: 7}}
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {url: {type: string, format: uri}}}
+      responses:
+        "201": {description: Created}
+  /owners:
+    get:
+      operationId: listOwners
+      summary: List owners
+      tags: [owners]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: array, items: {type: object}}}}}
+  /owners/{ownerId}:
+    get:
+      summary: Get an owner
+      tags: [owners]
+      parameters:
+        - {name: ownerId, in: path, required: true, schema: {type: string, example: o-1}}
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object}}}}
+  /stores/{storeId}:
+    get:
+      summary: Get a pet
+      tags: [stores]
+      parameters:
+        - {name: storeId, in: path, required: true, schema: {type: string, example: s-9}}
+      responses:
+        "200": {description: OK}
+  /healthz:
+    get:
+      operationId: health
+      security: []
+      responses:
+        "200": {description: OK}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  schemas:
+    Pet:
+      type: object
+      required: [name]
+      properties:
+        id: {type: integer, readOnly: true}
+        name: {type: string, example: Rex}
+        tag: {type: string, example: dog}

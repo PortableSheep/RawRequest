@@ -46,7 +46,13 @@ func RunRequests(requests []Request, runner *Runner, seeds []int, onStep func(in
 	for pos, idx := range order {
 		req := requests[idx]
 		var result ResponseResult
-		if reason := blockedBy(refs, idx, failed); reason != "" {
+		reason := blockedBy(refs, idx, failed)
+		if reason == "" {
+			var imported []ResponseResult
+			imported, reason = runner.runExternalDependencies(refs, idx, responses)
+			results = append(results, imported...)
+		}
+		if reason != "" {
 			result = ResponseResult{RequestName: req.Name, Method: req.Method, URL: req.URL, Headers: map[string]string{}, Error: "Skipped: " + reason, Skipped: true}
 		} else {
 			result = runner.ExecuteRequestWithResponses(req, responses)
@@ -73,6 +79,9 @@ func (r *Runner) StopOnFailure(stop bool) { r.stopOnFailure = stop }
 
 func blockedBy(refs []rc.ChainRef, idx int, failed map[int]bool) string {
 	for _, dep := range rc.DependenciesOf(refs, idx) {
+		if dep.Index < 0 && isExternalRef(dep.Name) {
+			continue // another file's request; see runExternalDependencies
+		}
 		if dep.Index < 0 {
 			return fmt.Sprintf("@depends %s does not match any request in this file", dep.Name)
 		}

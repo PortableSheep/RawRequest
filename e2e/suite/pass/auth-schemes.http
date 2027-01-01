@@ -1,0 +1,26 @@
+### Basic
+@auth basic ada lovelace
+@expect status == 200
+GET {{baseUrl}}/basic
+
+### Bearer
+@auth bearer tok-ada
+@expect status == 200
+@expect body.user == ada
+GET {{baseUrl}}/me
+
+### API key in a header
+@auth apikey X-API-Key key-123
+@expect status == 200
+GET {{baseUrl}}/apikey
+
+### API key in the query string
+@auth apikey api_key key-123 query
+@expect status == 200
+GET {{baseUrl}}/apikey
+
+### Without credentials the server says no, and the file checks exactly that
+@name denied
+@expect status == 401
+@retry 1 10ms
+GET {{baseUrl}}/basic

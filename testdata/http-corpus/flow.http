@@ -1,0 +1,29 @@
+# Flow control, checks and saving
+
+@delay = this is a variable, not a directive
+
+### Polls until the job is done
+@name job
+@retry 5 2s
+@delay 250ms
+@expect status == 200
+@expect body.state == "done"
+@expect header Content-Type contains json
+GET {{baseUrl}}/jobs/{{jobId}}
+
+### Only outside production
+@name cleanup
+@if {{env}} != prod
+@save ./out/{{$uuid}}.json
+@openapi ../openapi.yaml
+DELETE {{baseUrl}}/jobs/{{jobId}}
+
+###
+@skip
+@depends ../auth/login.http#login, job
+POST {{baseUrl}}/later
+Content-Type: application/json
+
+{
+  "a": 1
+}

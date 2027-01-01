@@ -21,7 +21,11 @@ function entry(id: string, response: Partial<ResponsePreview> | null = {}, extra
 
 const run = (...chainItems: ChainEntryPreview[]): ResponseData => ({ ...(chainItems.at(-1)!.response as ResponseData), chainItems });
 
-async function setup(options: { response?: ResponseData | null; history?: ResponseData; loading?: boolean } = {}) {
+/** History entries for these runs, newest first, a minute apart. */
+const storedRuns = (runs: ResponseData[]) =>
+  runs.map((responseData, i) => ({ timestamp: new Date(Date.UTC(2026, 0, 1, 12, 30 - i)), method: 'GET', url: 'x', responseData }));
+
+async function setup(options: { response?: ResponseData | null; history?: ResponseData; earlier?: ResponseData[]; loading?: boolean } = {}) {
   const fileFor = (response?: ResponseData | null) => ({ requests: [{ method: 'GET', url: 'x', headers: {} }], responseData: response ? { 0: response } : {}, activeRequestIndex: 0 });
   const file = signal<any>(fileFor(options.response));
   const reqExec = {
@@ -34,7 +38,7 @@ async function setup(options: { response?: ResponseData | null; history?: Respon
   const toast = { success: vi.fn(), error: vi.fn() };
   const view = await render(ResponsePanelComponent, {
     providers: [
-      { provide: WorkspaceStateService, useValue: { currentFileView: file, history: signal(options.history ? [{ responseData: options.history }] : []) } },
+      { provide: WorkspaceStateService, useValue: { currentFileView: file, history: signal(options.earlier ? storedRuns(options.earlier) : options.history ? [{ responseData: options.history }] : []) } },
       { provide: RequestExecutionService, useValue: reqExec },
       { provide: HttpService, useValue: http },
       { provide: ToastService, useValue: toast },
@@ -221,5 +225,73 @@ describe('ResponsePanelComponent', () => {
     http.stream$.next({ requestId: 'r1', kind: 'close', data: '1000', time: '2025-01-01T00:00:02Z' });
     fixture.detectChanges();
     expect(screen.queryByRole('textbox', { name: 'Message to send' })).toBeNull();
+  });
+
+  describe('comparing with an earlier response', () => {
+    const current = run(entry('users', { body: '{"name":"Ada","age":37}', responseTime: 42 }));
+    const previous = run(entry('users', { body: '{"age":36,"name":"Ada"}', responseTime: 30 }));
+    const older = run(entry('users', { status: 500, statusText: '500 Internal Server Error', body: 'oops', responseTime: 20 }));
+    const compare = () => screen.getByRole('button', { name: 'Compare' }) as HTMLButtonElement;
+
+    it('cannot compare when this request has no earlier response', async () => {
+      await setup({ response: current, earlier: [current, run(entry('other'))] });
+      expect(compare().disabled).toBe(true);
+      expect(compare().title).toContain('run this request again');
+    });
+
+    it('shows what changed since the run before, in place of the tabs', async () => {
+      await setup({ response: current, earlier: [current, previous, older] });
+      expect(compare().disabled).toBe(false);
+      expect(compare().getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(compare());
+      expect(compare().getAttribute('aria-pressed')).toBe('true');
+      expect(screen.queryByRole('tablist')).toBeNull();
+      const picker = screen.getByLabelText('Compare with') as HTMLSelectElement;
+      expect(picker.options).toHaveLength(2); // The run on screen is not offered.
+      expect(screen.getByText('1 line added, 1 removed.')).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(picker));
+    });
+
+    it('compares with an older run that is chosen', async () => {
+      await setup({ response: current, earlier: [current, previous, older] });
+      fireEvent.click(compare());
+      const picker = screen.getByLabelText('Compare with') as HTMLSelectElement;
+      fireEvent.change(picker, { target: { value: picker.options[1].value } });
+      const diff = screen.getByRole('region', { name: 'Changes since an earlier response' });
+      expect(within(diff).getByText('500 Internal Server Error')).toBeTruthy();
+      expect(within(diff).getByText('4 lines added, 1 removed.')).toBeTruthy();
+    });
+
+    it('goes back to the response with Compare, Done or Escape, and returns focus', async () => {
+      await setup({ response: current, earlier: [current, previous] });
+      fireEvent.click(compare());
+      fireEvent.click(compare());
+      expect(screen.getByRole('tablist')).toBeTruthy();
+      fireEvent.click(compare());
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(screen.getByRole('tablist')).toBeTruthy();
+      fireEvent.click(compare());
+      fireEvent.keyDown(screen.getByLabelText('Compare with'), { key: 'Escape' });
+      expect(screen.getByRole('tablist')).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(compare()));
+    });
+
+    it('keeps comparing when the request runs again', async () => {
+      const { show } = await setup({ response: previous, earlier: [previous, older] });
+      fireEvent.click(compare());
+      expect(screen.getByText('4 lines added, 1 removed.')).toBeTruthy();
+      show(current); // History is not updated yet, so the newest stored run is now the one before.
+      expect(screen.getByText('1 line added, 1 removed.')).toBeTruthy();
+    });
+
+    it('compares the chosen step of a chain with that step in earlier runs', async () => {
+      const now = run(entry('login', { body: 'token-2', responseTime: 5 }), entry('users', { body: 'same', responseTime: 6 }));
+      const before = run(entry('login', { body: 'token-1', responseTime: 3 }), entry('users', { body: 'same', responseTime: 4 }));
+      await setup({ response: now, earlier: [now, before] });
+      fireEvent.click(compare());
+      expect(screen.getByText('The bodies are identical.')).toBeTruthy();
+      fireEvent.click(within(screen.getByRole('list', { name: 'Requests in this run' })).getAllByRole('button')[0]);
+      expect(screen.getByText('1 line added, 1 removed.')).toBeTruthy();
+    });
   });
 });

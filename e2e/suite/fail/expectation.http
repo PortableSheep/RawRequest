@@ -1,0 +1,3 @@
+# expect-output: body.total == 4 (was 3)
+@expect body.total == 4
+GET {{baseUrl}}/total

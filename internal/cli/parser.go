@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +23,9 @@ type ParsedHttpFile struct {
 	Variables    map[string]string
 	Groups       []string
 	DisplayName  string
+	// Diagnostics are what the parser could not use or had to guess at. The
+	// file is still parsed as far as possible; see Lint for the full checks.
+	Diagnostics []Diagnostic `json:"-"`
 }
 
 // Request represents an HTTP request from the file
@@ -40,6 +45,23 @@ type Request struct {
 	IsMock     bool              `json:"isMock,omitempty"`
 	NoHistory  bool              `json:"noHistory,omitempty"`
 	Options    engine.Options    `json:"options"`
+	// Flow control and checks; see flow.go. Kept as written, so they may
+	// contain {{placeholders}}.
+	Retry   string   `json:"retry,omitempty"`
+	Delay   string   `json:"delay,omitempty"`
+	If      string   `json:"if,omitempty"`
+	Skip    bool     `json:"skip,omitempty"`
+	Expect  []string `json:"expect,omitempty"`
+	Save    string   `json:"save,omitempty"`
+	OpenAPI string   `json:"openapi,omitempty"`
+
+	// Where it is in the file, 1-based; 0 for what is not there.
+	Line        int `json:"-"` // the request line
+	EndLine     int `json:"-"` // its last line
+	NameLine    int `json:"-"`
+	DependsLine int `json:"-"`
+	// ScriptLines are the [first, last] lines of its script blocks.
+	ScriptLines [][2]int `json:"-"`
 }
 
 var (
@@ -50,7 +72,7 @@ var (
 	bodyMethodLine = regexp.MustCompile(`^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE|CONNECT|GRAPHQL|WEBSOCKET|WS|GRPC)\s+(https?://|wss?://|grpcs?://|/|\{\{|localhost\b)\S*(\s+HTTP/\S+)?$`)
 	httpVersion    = regexp.MustCompile(`\s+HTTP/\d(\.\d)?$`)
 	headerRegex    = regexp.MustCompile("^([A-Za-z0-9!#$%&'*+.^_`|~-]+)\\s*:\\s*(.*)$")
-	directiveRegex = regexp.MustCompile(`^@(name|depends|group|load|timeout|no-history|no-redirect|no-cookies|no-cookie-jar|insecure|proxy|ca|cert|proto|auth|mock|mockinit)(\s|$)`)
+	directiveRegex = regexp.MustCompile(`^@(name|depends|group|load|timeout|no-history|no-redirect|no-cookies|no-cookie-jar|insecure|proxy|ca|cert|proto|auth|mock|mockinit|retry|delay|if|skip|expect|save|openapi)(\s|$)`)
 	commentedName  = regexp.MustCompile(`^(?:#|//)\s*@(name\s+\S|no-redirect\s*$|no-cookie-jar\s*$)`)
 	authToken      = regexp.MustCompile(`(?:\{\{[^}]*\}\}|"[^"]*"|'[^']*'|[^\s"'])+|["']\S*`)
 )
@@ -65,6 +87,10 @@ type fileParser struct {
 	// Set once the body has text; the first line of it that is no comment.
 	hasBody       bool
 	firstBodyLine string
+	// pendingLine is the first directive waiting for a request line.
+	pendingLine   int
+	separatorLine int // the ### line being read
+	lastLine      int // last line with content in the current request
 }
 
 // ParseHttpFile parses an .http file content and returns structured data
@@ -82,6 +108,9 @@ func ParseHttpFile(content string) *ParsedHttpFile {
 		i += p.step(i)
 	}
 	p.finalize()
+	if p.pendingLine > 0 {
+		p.report(p.pendingLine-1, SeverityWarning, "directive-without-request", "No request follows this directive, so it has no effect")
+	}
 	if n := len(p.out.Requests); p.pending.Group != "" && n > 0 && p.out.Requests[n-1].Group == "" {
 		p.out.Requests[n-1].Group = p.pending.Group // trailing "### group: X"
 	}
@@ -95,6 +124,7 @@ func (p *fileParser) step(i int) int {
 
 	if isSeparatorLine(line) {
 		p.finalize()
+		p.separatorLine = i + 1
 		p.separator(line)
 		return 1
 	}
@@ -102,6 +132,13 @@ func (p *fileParser) step(i int) int {
 		target := p.current
 		if target == nil {
 			target = &p.pending
+		}
+		target.ScriptLines = append(target.ScriptLines, [2]int{i + 1, i + n})
+		if p.current != nil {
+			p.lastLine = i + n
+		}
+		if !scriptClosed(script) {
+			p.report(i, SeverityError, "script-not-closed", "This script block is never closed; end it with }")
 		}
 		if line[0] == '<' {
 			target.PreScript = script
@@ -132,14 +169,21 @@ func (p *fileParser) step(i int) int {
 			return p.start(i, strings.ToUpper(m[1]), m[2])
 		}
 		if p.current.Method != "MOCKINIT" {
+			p.report(i, SeverityWarning, "second-request-line", "A request has one request line, so this one is ignored; start the next request with ###")
 			return 1
 		}
 	}
 	if p.current == nil {
+		if word, rest, ok := strings.Cut(line, " "); ok && looksLikeTarget(rest) && isWord(word) {
+			p.report(i, SeverityError, "unknown-method", fmt.Sprintf("%q is not a method RawRequest knows (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, GRAPHQL, WEBSOCKET, GRPC, ...)", word))
+		} else {
+			p.report(i, SeverityWarning, "outside-request", "This line is not part of a request and is ignored; a request starts with a line such as GET https://example.com")
+		}
 		return 1
 	}
 	if m := headerRegex.FindStringSubmatch(line); m != nil {
 		addHeader(p.current.Headers, m[1], m[2])
+		p.lastLine = i + 1
 		return 1
 	}
 	p.inBody = true
@@ -148,7 +192,10 @@ func (p *fileParser) step(i int) int {
 
 func (p *fileParser) start(i int, method, target string) int {
 	req := p.pending
-	p.pending = Request{}
+	p.pending, p.pendingLine = Request{}, 0
+	if i < len(p.lines) {
+		req.Line, p.lastLine = i+1, i+1
+	}
 	req.Method = method
 	req.URL = httpVersion.ReplaceAllString(target, "")
 	req.Headers = map[string]string{}
@@ -187,6 +234,9 @@ func (p *fileParser) bodyLine(i int, raw, line string) int {
 		return p.directive(i, line)
 	}
 	p.body = append(p.body, raw)
+	if line != "" {
+		p.lastLine = i + 1
+	}
 	p.hasBody = p.hasBody || line != ""
 	if p.firstBodyLine == "" && !isComment(line) {
 		p.firstBodyLine = line
@@ -254,6 +304,7 @@ func (p *fileParser) finalize() {
 		body = code
 	}
 	p.current.Body = strings.TrimSpace(strings.Join(body, "\n"))
+	p.current.EndLine = p.lastLine
 	p.out.Requests = append(p.out.Requests, *p.current)
 	p.current = nil
 	p.resetBody()
@@ -267,8 +318,8 @@ func (p *fileParser) separator(line string) {
 	meta := strings.TrimSpace(strings.TrimSuffix(strings.TrimLeft(line, "#"), "###"))
 	matched := false
 	for prefix, apply := range map[string]func(string){
-		"name:":    func(v string) { p.pending.Name = v },
-		"depends:": func(v string) { p.pending.Depends = v },
+		"name:":    func(v string) { p.pending.Name, p.pending.NameLine = v, p.separatorLine },
+		"depends:": func(v string) { p.pending.Depends, p.pending.DependsLine = v, p.separatorLine },
 		"group:":   p.setGroup,
 		"@group":   p.setGroup,
 		"tab:":     func(v string) { p.out.DisplayName = unquote(v) },
@@ -304,6 +355,7 @@ func (p *fileParser) directive(i int, line string) int {
 		return 1
 	}
 	if strings.HasPrefix(line, "@env.") {
+		p.report(i, SeverityError, "bad-env", "Write environment values as @env.<environment>.<name> = <value>")
 		return 1
 	}
 	if name, ok := strings.CutPrefix(line, "@tab "); ok {
@@ -326,16 +378,30 @@ func (p *fileParser) directive(i int, line string) int {
 
 func (p *fileParser) apply(i int, name, value string) int {
 	req := &p.pending
+	if p.pendingLine == 0 && name != "mockinit" && name != "group" {
+		p.pendingLine = i + 1
+	}
+	if problem := flowProblem(name, value); problem != "" {
+		p.report(i, SeverityError, "bad-"+name, problem)
+	}
 	switch strings.TrimSpace(name) {
 	case "name":
-		req.Name = value
+		req.Name, req.NameLine = value, i+1
+		if value == "" {
+			p.report(i, SeverityError, "empty-name", "@name needs a name")
+		}
 	case "depends":
-		req.Depends = value
+		req.Depends, req.DependsLine = value, i+1
+		if value == "" {
+			p.report(i, SeverityError, "empty-depends", "@depends needs the name of a request")
+		}
 	case "group":
 		p.setGroup(value)
 	case "timeout":
 		if t, err := parseTimeout(value); err == nil && t > 0 {
 			req.Timeout, req.Options.Timeout = t, t
+		} else if !strings.Contains(value, "{{") {
+			p.report(i, SeverityError, "bad-timeout", "@timeout needs a time such as 5s, 500ms or 2m")
 		}
 	case "no-history":
 		req.NoHistory = true
@@ -360,6 +426,23 @@ func (p *fileParser) apply(i int, name, value string) int {
 		req.Options.Proto = unquote(value)
 	case "auth":
 		req.Options.Auth = tokenize(value)
+		if problem := authProblem(req.Options.Auth); problem != "" {
+			p.report(i, SeverityError, "bad-auth", problem)
+		}
+	case "retry":
+		req.Retry = value
+	case "delay":
+		req.Delay = value
+	case "if":
+		req.If = value
+	case "skip":
+		req.Skip = true
+	case "expect":
+		req.Expect = append(req.Expect, value)
+	case "save":
+		req.Save = value
+	case "openapi":
+		req.OpenAPI = value
 	case "mock":
 		req.IsMock = true
 	case "mockinit":
@@ -380,6 +463,7 @@ func (p *fileParser) load(i int, value string) int {
 		value = strings.TrimSuffix(value, "\\") + " " + strings.TrimSpace(p.lines[i+n])
 		n++
 	}
+	p.checkLoadKeys(i, n, value)
 	if config, ok := parseLoadConfigText(value); ok {
 		p.pending.LoadConfig = mergeLoadConfig(p.pending.LoadConfig, config)
 	} else if p.pending.LoadConfig == nil {
@@ -397,6 +481,7 @@ func (p *fileParser) load(i int, value string) int {
 		if !ok {
 			break
 		}
+		p.checkLoadKeys(i+n, 1, line)
 		p.pending.LoadConfig = mergeLoadConfig(p.pending.LoadConfig, config)
 	}
 	return n
@@ -671,5 +756,6 @@ func (p *ParsedHttpFile) ListEnvironments() []string {
 	for name := range p.Environments {
 		envs = append(envs, name)
 	}
+	sort.Strings(envs)
 	return envs
 }

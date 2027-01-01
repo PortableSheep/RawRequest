@@ -24,6 +24,11 @@ type Dependencies struct {
 	SetVar            func(key, value string)
 	AppendLog         func(level, source, message string)
 	Sleep             func(time.Duration)
+	// ReadModule returns the source of a file named in require(). Nil
+	// disables require.
+	ReadModule func(path string) (string, error)
+	// Send performs a request for sendRequest(). Nil disables it.
+	Send func(request map[string]interface{}) (map[string]interface{}, error)
 }
 
 func Execute(cleanScript string, ctx *sr.ExecutionContext, stage string, deps Dependencies) {
@@ -203,6 +208,7 @@ func Execute(cleanScript string, ctx *sr.ExecutionContext, stage string, deps De
 	_ = console.Set("debug", console.Get("log"))
 	_ = vm.Set("console", console)
 	installLibrary(vm, cleanScript)
+	installModules(vm, deps)
 
 	// A script that crashes can't vouch for the response, so surface it as a
 	// failed assertion in addition to the console error.

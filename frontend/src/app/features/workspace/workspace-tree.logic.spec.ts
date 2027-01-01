@@ -24,6 +24,23 @@ describe('workspace tree', () => {
     expect(labels([], 'nothing')).toEqual([]);
   });
 
+  it('shows empty folders, sorted with the others, unless a filter is on', () => {
+    const extras = { folders: ['api', 'api/users', 'Drafts', 'api/empty/deep'] };
+    const names = (query = '') => treeRows(files, new Set(), query, extras).map((r) => '  '.repeat(r.depth) + r.label);
+    expect(names()).toEqual(['api', '  empty', '    deep', '  users', '    list', '  login', 'Drafts', 'health']);
+    expect(names('health')).toEqual(['health']);
+    const closed = treeRows(files, new Set(['api/']), '', extras).map((r) => r.label);
+    expect(closed).toEqual(['api', 'Drafts', 'health']);
+  });
+
+  it('gives folders their path and files their name and git status', () => {
+    const rows = treeRows(files, new Set(), '', { git: { 'api/users/list.http': 'modified', 'health.http': 'untracked', 'gone.http': 'deleted' } });
+    expect(rows.flatMap((r) => (r.kind === 'folder' ? [r.folder] : []))).toEqual(['api', 'api/users']);
+    expect(rows.flatMap((r) => (r.kind === 'file' ? [[r.name, r.git]] : []))).toEqual([
+      ['api/users/list.http', 'modified'], ['api/login.rest', undefined], ['health.http', 'untracked'],
+    ]);
+  });
+
   it('uses the requests of open tabs', () => {
     const live = withOpenTabs(files, [{ filePath: '/w/health.http', requests: [{ method: 'get', url: '/up', headers: {} }] }, { requests: [] }]);
     expect(live[2].requests).toEqual([{ index: 0, name: '', method: 'GET', url: '/up', group: '' }]);

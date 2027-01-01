@@ -1,0 +1,26 @@
+### Start a job
+# @name start
+@expect status == 200
+POST {{baseUrl}}/jobs
+
+### Poll until it is done (the server needs three asks)
+@name poll
+@depends start
+@retry 6 20ms
+@delay 10ms
+@expect body.state == done
+@expect body.asks >= 3
+GET {{baseUrl}}/jobs/{{start.response.body.id}}
+
+### Never runs here
+@if {{suite}} == production
+DELETE {{baseUrl}}/status/500
+
+### Nor does this
+@skip
+GET {{baseUrl}}/status/500
+
+### But this does
+@if {{suite}} == e2e
+@expect status == 200
+GET {{baseUrl}}/status/200

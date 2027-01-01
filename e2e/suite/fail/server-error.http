@@ -1,0 +1,2 @@
+# expect-output: 500
+GET {{baseUrl}}/status/500

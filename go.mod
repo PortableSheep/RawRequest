@@ -3,12 +3,14 @@ module rawrequest
 go 1.26.12
 
 require (
+	github.com/Azure/go-ntlmssp v0.1.1
 	github.com/dop251/goja v0.0.0-20261230221936-7d7fc5d13c9e
 	github.com/fullstorydev/grpcurl v1.9.4
 	github.com/gen2brain/beeep v0.12.0
 	github.com/golang/protobuf v1.5.4
 	github.com/jhump/protoreflect v1.19.0
 	github.com/mark3labs/mcp-go v1.10.0
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
 	github.com/wailsapp/wails/v2 v2.17.8
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/crypto v0.62.0
@@ -33,7 +35,6 @@ require (
 	github.com/petermattis/goid v0.0.0-20260113132338-7c7de50cc741 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.8.2 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
@@ -81,5 +82,5 @@ require (
 	github.com/wailsapp/go-webview2 v1.0.22 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/net v0.65.0
-	golang.org/x/text v0.45.0 // indirect
+	golang.org/x/text v0.45.0
 )

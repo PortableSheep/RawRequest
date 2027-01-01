@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -16,6 +17,7 @@ const (
 	CommandRun     Command = "run"
 	CommandList    Command = "list"
 	CommandEnvs    Command = "envs"
+	CommandLint    Command = "lint"
 	CommandImport  Command = "import"
 	CommandMCP     Command = "mcp"
 	CommandService Command = "service"
@@ -43,6 +45,12 @@ type Options struct {
 	File           string
 	Args           []string // every positional argument
 	RequestNames   []string
+	// RequestIndexes select requests by position, as "rawrequest list" numbers them.
+	RequestIndexes []int
+	Root           string // where the search for environment files stops
+	EnvironmentSet bool   // -e was given
+	JSON           bool   // lint --json
+	Strict         bool   // lint: warnings fail too
 	Environment    string
 	Variables      map[string]string
 	Timeout        int
@@ -58,24 +66,27 @@ type Options struct {
 	// Import options
 	OutputDir   string
 	Force       bool
+	Sync        bool // import: update earlier output from a changed OpenAPI document
+	DryRun      bool // import --sync: report only
 	ServiceAddr string
 	ServiceSet  bool // --service was given explicitly
 	ShowHelp    bool
 	// Load test options
-	LoadUsers       int
-	LoadDuration    string // e.g. "30s", "2m"
-	LoadRPS         int
-	LoadRampUp      string // e.g. "10s"
-	LoadFailRate    float64
-	LoadAdaptive    bool
-	LoadUsersSet    bool
-	LoadDurationSet bool
-	LoadRPSSet      bool
-	LoadRampUpSet   bool
-	LoadFailRateSet bool
-	LoadAdaptiveSet bool
-	Workspace       string   // MCP workspace root
-	AllowHosts      []string // MCP host allowlist
+	LoadUsers         int
+	LoadDuration      string // e.g. "30s", "2m"
+	LoadRPS           int
+	LoadRampUp        string // e.g. "10s"
+	LoadFailRate      float64
+	LoadAdaptive      bool
+	LoadUsersSet      bool
+	LoadDurationSet   bool
+	LoadRPSSet        bool
+	LoadRampUpSet     bool
+	LoadFailRateSet   bool
+	LoadAdaptiveSet   bool
+	Workspace         string   // MCP workspace root
+	AllowHosts        []string // MCP host allowlist
+	AllowSecretStores bool     // MCP: let files read from 1Password, Vault and AWS
 	// Mock options
 	MockPort int
 	MockHost string
@@ -95,7 +106,7 @@ func Parse(args []string) *Options {
 	// Check if first argument is a command
 	cmd := strings.ToLower(args[1])
 	switch cmd {
-	case "run", "list", "envs", "import", "mcp", "service", "load", "mock", "version", "help", "--help", "-h", "--version", "-v":
+	case "run", "list", "envs", "lint", "import", "mcp", "service", "load", "mock", "version", "help", "--help", "-h", "--version", "-v":
 		// CLI mode
 	default:
 		// macOS passes -psn_... when launching the app from Finder.
@@ -139,6 +150,7 @@ func Parse(args []string) *Options {
 		fs.StringVar(&opts.Workspace, "workspace", ".", "Workspace root for file discovery")
 		fs.StringVar(&opts.Workspace, "w", ".", "Workspace root (shorthand)")
 		fs.Var((*stringSlice)(&opts.AllowHosts), "allow-host", "Limit requests to this host (can be repeated)")
+		fs.BoolVar(&opts.AllowSecretStores, "allow-secret-stores", false, "Let request files read from 1Password, Vault and AWS Secrets Manager")
 		if len(args) > 2 {
 			if err := fs.Parse(args[2:]); err != nil {
 				opts.ShowHelp = true
@@ -268,6 +280,7 @@ func Parse(args []string) *Options {
 	fs.StringVar((*string)(&opts.Output), "o", "full", "Output format (shorthand)")
 	fs.BoolVar(&opts.Verbose, "verbose", false, "Show request details")
 	fs.BoolVar(&opts.NoScripts, "no-scripts", false, "Disable pre/post scripts")
+	fs.StringVar(&opts.Root, "root", "", "Top folder to search for environment files (default: the git repository)")
 	switch opts.Command {
 	case CommandRun:
 		fs.StringVar(&opts.DataFile, "data", "", "CSV or JSON file with one row of variables per iteration")
@@ -275,9 +288,15 @@ func Parse(args []string) *Options {
 		fs.BoolVar(&opts.Bail, "bail", false, "Stop at the first failure")
 		fs.StringVar(&opts.ReportJUnit, "report-junit", "", "Write a JUnit XML report to this file")
 		fs.StringVar(&opts.ReportHTML, "report-html", "", "Write an HTML report to this file")
+		fs.Var((*intSlice)(&opts.RequestIndexes), "index", "Position of a request in the file, as 'rawrequest list' shows it (can be repeated)")
+	case CommandLint:
+		fs.BoolVar(&opts.JSON, "json", false, "Print the findings as JSON")
+		fs.BoolVar(&opts.Strict, "strict", false, "Exit with 1 for warnings too")
 	case CommandImport:
 		fs.StringVar(&opts.OutputDir, "dir", ".", "Folder for the .http files")
 		fs.BoolVar(&opts.Force, "force", false, "Replace existing files")
+		fs.BoolVar(&opts.Sync, "sync", false, "Update earlier output from a changed OpenAPI document")
+		fs.BoolVar(&opts.DryRun, "dry-run", false, "With --sync, report the changes without writing them")
 	}
 
 	var err error
@@ -289,7 +308,10 @@ func Parse(args []string) *Options {
 		return opts
 	}
 	opts.File = opts.Args[0]
-	if opts.Command != CommandRun && opts.Command != CommandImport && len(opts.Args) > 1 {
+	fs.Visit(func(f *flag.Flag) {
+		opts.EnvironmentSet = opts.EnvironmentSet || f.Name == "env" || f.Name == "e"
+	})
+	if opts.Command != CommandRun && opts.Command != CommandImport && opts.Command != CommandLint && len(opts.Args) > 1 {
 		fmt.Fprintf(os.Stderr, "Error: %s takes one file\n", cmd)
 		opts.ShowHelp = true
 		return opts
@@ -342,6 +364,19 @@ func (s *stringSlice) Set(value string) error {
 	return nil
 }
 
+type intSlice []int
+
+func (s *intSlice) String() string { return fmt.Sprint([]int(*s)) }
+
+func (s *intSlice) Set(value string) error {
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 1 {
+		return fmt.Errorf("%q is not a position; use a number from 'rawrequest list'", value)
+	}
+	*s = append(*s, n)
+	return nil
+}
+
 // PrintHelp prints the CLI usage information
 func PrintHelp(version string) {
 	fmt.Printf(`RawRequest %s - HTTP Client
@@ -354,6 +389,9 @@ Usage:
   rawrequest mock <file> [options]    Start an instant dynamic mock server from an .http file
   rawrequest list <file>              List all named requests in a file
   rawrequest envs <file>              List environments defined in a file
+  rawrequest lint <file|folder>... [--json] [--strict]
+                                      Check .http files for mistakes without
+                                      sending anything (exit code 1 on errors)
   rawrequest import <path>... [options]
                                       Convert Postman, Insomnia, Bruno or OpenAPI
                                       exports into .http files
@@ -365,7 +403,12 @@ Usage:
 Run Options:
   -n, --name <name>      Request name to execute (can be repeated for chains)
                          If omitted, executes all requests in the file
+  --index <number>       Request by its position, as 'rawrequest list' numbers
+                         them; for requests without a name (can be repeated)
   -e, --env <env>        Environment to use (default: "default")
+  --root <folder>        Top folder to search for environment files such as
+                         http-client.env.json (default: the git repository,
+                         or else only the file's own folder)
   -V, --var <key=value>  Set variable (can be repeated)
   --timeout <seconds>    Request timeout in seconds (default: 30)
   -o, --output <format>  Output format: json|body|full|quiet (default: full)
@@ -382,6 +425,10 @@ Run Options:
 Import Options:
   --dir <folder>         Where to write the .http files (default: .)
   --force                Replace existing files
+  --sync                 Update the .http files of an earlier OpenAPI import:
+                         adds new operations, updates changed request lines and
+                         marks removed ones. Your edits are kept.
+  --dry-run              With --sync, show what would change and write nothing
 
 Load Test Options:
   -n, --name <name>      Request name to load test (required)
@@ -413,6 +460,8 @@ MCP Options:
   -w, --workspace <dir>  Only .http files in this folder can be used (default: .)
   --allow-host <host>    Limit requests to this host, e.g. api.example.com or
                          *.example.com (can be repeated; default: any host)
+  --allow-secret-stores  Let request files use {{secret:op://…}}, vault:// and
+                         aws-sm:// references (default: refused)
 
 Output Formats:
   json    JSON response with status, headers, body, and timing.

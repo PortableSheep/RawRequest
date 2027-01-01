@@ -1,0 +1,3 @@
+# expect-output: no value for {{nobodyDefinesThis}}
+GET {{baseUrl}}/echo
+X-Thing: {{nobodyDefinesThis}}

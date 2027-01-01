@@ -24,6 +24,10 @@ type Options struct {
 	Workspace      string
 	// AllowHosts limits which hosts requests may reach. Empty allows any.
 	AllowHosts []string
+	// AllowSecretStores lets request files use {{secret:op://…}}, vault://
+	// and aws-sm:// references. Off by default: the assistant runs files it
+	// may have written itself.
+	AllowSecretStores bool
 }
 
 // Serve creates and starts the MCP stdio server.
@@ -49,6 +53,7 @@ func Serve(opts Options) error {
 		version:        opts.Version,
 		workspace:      workspace,
 		allowHosts:     opts.AllowHosts,
+		allowStores:    opts.AllowSecretStores,
 		sessionVars:    make(map[string]string),
 		scriptVars:     make(map[string]map[string]string),
 		jar:            engine.NewCookieJar(),
@@ -84,6 +89,7 @@ type handlers struct {
 	version        string
 	workspace      string
 	allowHosts     []string
+	allowStores    bool
 
 	mu          sync.Mutex // tool calls may arrive concurrently
 	sessionVars map[string]string
@@ -93,6 +99,12 @@ type handlers struct {
 
 // files limits file access to the workspace.
 func (h *handlers) files() workspaceFiles { return workspaceFiles(h.workspace) }
+
+// workspaceEnv reads the environment files between the workspace root and
+// file, and nothing above the root.
+func (h *handlers) workspaceEnv(file string) *cli.WorkspaceEnv {
+	return cli.LoadWorkspaceEnv(file, h.workspace, h.files().ReadFile)
+}
 
 // checkURL enforces --allow-host.
 func (h *handlers) checkURL(u *url.URL) error {
@@ -399,6 +411,8 @@ func (h *handlers) handleRunRequest(ctx context.Context, req mcp.CallToolRequest
 	h.mu.Unlock()
 	runner.SetContext(ctx)
 	runner.LoadFile(parsed)
+	runner.AllowSecretStores = h.allowStores
+	runner.UseWorkspace(h.workspace, h.files().ReadFile)
 	runner.SetTransport(engine.Input{
 		CheckURL: h.checkURL,
 		// Bodies, certificates and .proto files too: a request must not be a
@@ -465,7 +479,8 @@ func (h *handlers) handleListEnvironments(_ context.Context, req mcp.CallToolReq
 		return mcp.NewToolResultError(fmt.Sprintf("Error reading file: %s", err)), nil
 	}
 
-	parsed := cli.ParseHttpFile(string(content))
+	// Private values stay masked: the assistant needs the names, not the values.
+	parsed := h.workspaceEnv(file).Masked().MergeInto(cli.ParseHttpFile(string(content)))
 	envs := parsed.ListEnvironments()
 
 	if len(envs) == 0 {
