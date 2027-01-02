@@ -143,7 +143,7 @@ describe('editor.lint.logic', () => {
 
   it('collectUnknownVariableDiagnosticsForLine accepts a response of a named request', () => {
     const diags = collectUnknownVariableDiagnosticsForLine({
-      text: 'Authorization: Bearer {{login.response.body.token}} {{request1.response.status}} {{login.nothing}}',
+      text: 'Authorization: Bearer {{login.response.body.token}} {{request1.response.status}} {{get-user.v2.response.headers.etag}} {{login.nothing}}',
       lineFrom: 0,
       envName: 'default',
       vars: {},

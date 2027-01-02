@@ -104,7 +104,7 @@ Authorization: Bearer {{token}}</code></pre>
           </div>
           <p>A request is, in order:</p>
           <ol>
-            <li>directives, each on its own line starting with <code>@</code> (or <code># @</code>);</li>
+            <li>directives, each on its own line starting with <code>@</code> (<code># @name</code> is accepted too, as other clients write it);</li>
             <li>an optional script to run before sending, <code>&lt; { … }</code>;</li>
             <li>the request line: a method and a URL;</li>
             <li>headers, one per line;</li>
@@ -175,10 +175,13 @@ GRPC grpc://localhost:50051/helloworld.Greeter/SayHello
           <h3>Which value wins</h3>
           <ol>
             <li>Values set while running: <code>-V name=value</code>, a row of a data file, <code>setVar()</code> in a script.</li>
-            <li>The active environment: <code>@env.dev.name = value</code>.</li>
-            <li>File globals: <code>@name = value</code>.</li>
-            <li>The <a href="#workspace">environment files</a> around the request file, nearest first.</li>
+            <li>The active environment. A value for that environment in the request file (<code>@env.dev.name = value</code>) comes before one from an <a href="#workspace">environment file</a>.</li>
+            <li>Values that apply to every environment. Again the request file (<code>@name = value</code>) comes before the environment files.</li>
           </ol>
+          <p>
+            So a value set for the active environment in <code>http-client.env.json</code> wins over
+            a plain <code>@name = value</code> line in the request file.
+          </p>
           <h3>Other placeholders</h3>
           <div class="table">
             <table>
@@ -213,7 +216,7 @@ GRPC grpc://localhost:50051/helloworld.Greeter/SayHello
               </thead>
               <tbody>
                 <tr><td><code>http-client.env.json</code></td><td><code>{ "dev": { "baseUrl": "…" }, "$shared": { … } }</code>, the JetBrains format</td><td>Yes</td></tr>
-                <tr><td><code>http-client.private.env.json</code></td><td>The same shape, for tokens and passwords. Masked in the app and removed from printed output and reports</td><td>No</td></tr>
+                <tr><td><code>http-client.private.env.json</code></td><td>The same shape, for tokens and passwords. Masked in the app and hidden in printed output and reports (see <a href="#secrets">Secrets</a>)</td><td>No</td></tr>
                 <tr><td><code>_env.http</code></td><td><code>@name = value</code> and <code>@env.dev.name = value</code> lines</td><td>Yes</td></tr>
                 <tr><td><code>.env</code>, <code>.env.local</code></td><td><code>NAME=value</code> lines</td><td>No</td></tr>
               </tbody>
@@ -222,8 +225,8 @@ GRPC grpc://localhost:50051/helloworld.Greeter/SayHello
           <p>
             Files are read from the workspace root down to the request file's folder. The root is
             the folder you opened, the <code>--root</code> you passed, or the enclosing Git
-            repository. The nearest file wins, and anything in the request file itself wins over
-            all of them.
+            repository. Between two files that set the same value the nearest one wins, and the request file
+            wins over both. <a href="#variables">Which value wins</a> has the full order.
           </p>
           <pre><code class="language-sh"># Show every value and the file it came from
 $ rawrequest envs orders/checkout.http</code></pre>
@@ -311,8 +314,18 @@ X-Env: {{secret:env://API_TOKEN}}
 X-File: {{secret:file://~/.config/api/token}}</code></pre>
           <p>
             These use the <code>op</code>, <code>vault</code> and <code>aws</code> tools you are
-            signed in to. Secret values are removed from printed output and reports.
+            signed in to.
           </p>
+          <h3>What is hidden, and what is not</h3>
+          <p>
+            Secret values, and the values in <code>http-client.private.env.json</code>, are replaced
+            with dots in printed output and in reports. Three exceptions:
+          </p>
+          <ul>
+            <li><code>-o body</code> prints the response exactly as it arrived, so a server that echoes a secret will show it.</li>
+            <li>A secret shorter than 4 characters, or a private value shorter than 8, is left alone; hiding <code>true</code> or a port number everywhere would garble the output.</li>
+            <li>A value your script prints in another form, such as encoded, is not recognised.</li>
+          </ul>
         </section>
 
         <section id="mock">
@@ -449,7 +462,7 @@ $ rawrequest import openapi.yaml --dir ./api --sync             # add new operat
               </thead>
               <tbody>
                 <tr><td><code>-w, --workspace</code></td><td>Only <code>.http</code> files in this folder can be read or changed, and only files from it can be sent</td></tr>
-                <tr><td><code>--allow-host</code></td><td>Limits where requests may go, for example <code>api.example.com</code> or <code>*.example.com</code>; repeat for several</td></tr>
+                <tr><td><code>--allow-host</code></td><td>Limits where requests may go, for example <code>api.example.com</code> or <code>*.example.com</code>; repeat for several. Covers redirects, token addresses and <code>@proxy</code>, but not a proxy set in the environment that started the server</td></tr>
                 <tr><td><code>--allow-secret-stores</code></td><td>Lets files use <code>op://</code>, <code>vault://</code> and <code>aws-sm://</code> secrets, which are refused otherwise</td></tr>
                 <tr><td><code>-e, --env</code></td><td>The default environment</td></tr>
               </tbody>
