@@ -9,6 +9,10 @@ type Options struct {
 	InstallPath  string
 	ArtifactURL  string
 	ArtifactPath string
+	// InstallerPath is a downloaded Windows setup program to run instead of
+	// replacing files from an archive.
+	InstallerPath string
+	ExpectedSHA   string
 }
 
 func ValidateOptions(o Options) error {
@@ -18,6 +22,17 @@ func ValidateOptions(o Options) error {
 
 	hasURL := strings.TrimSpace(o.ArtifactURL) != ""
 	hasPath := strings.TrimSpace(o.ArtifactPath) != ""
+
+	if strings.TrimSpace(o.InstallerPath) != "" {
+		if hasURL || hasPath {
+			return errors.New("--installer-path cannot be combined with an artifact")
+		}
+		// This program is about to be run with administrator rights.
+		if strings.TrimSpace(o.ExpectedSHA) == "" {
+			return errors.New("--installer-path needs --sha256")
+		}
+		return nil
+	}
 
 	if !hasURL && !hasPath {
 		return errors.New("missing --artifact-url (or --artifact-path)")
@@ -59,4 +74,15 @@ func ArtifactFormatsForLabel(label string) []ArtifactFormat {
 	}
 
 	return []ArtifactFormat{ArtifactZip, ArtifactTarGz}
+}
+
+// InstallerParameters are what the setup program is started with: no
+// windows, into the folder the app is already in. NSIS wants /D last and
+// unquoted, even when the path has spaces.
+func InstallerParameters(installPath string) string {
+	dir := strings.TrimRight(strings.TrimSpace(installPath), `\/`)
+	if dir == "" {
+		return "/S"
+	}
+	return "/S /D=" + dir
 }

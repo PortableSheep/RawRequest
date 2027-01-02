@@ -22,9 +22,11 @@ import (
 )
 
 type preparedUpdateState struct {
-	Version    string `json:"version"`
-	Artifact   string `json:"artifact"`
-	Sha256     string `json:"sha256"`
+	Version  string `json:"version"`
+	Artifact string `json:"artifact"`
+	Sha256   string `json:"sha256"`
+	// Kind is "installer" when the download is the Windows setup program.
+	Kind       string `json:"kind,omitempty"`
 	UpdatedAt  string `json:"updatedAt"`
 	Downloaded bool   `json:"downloaded"`
 }
@@ -91,26 +93,21 @@ func (a *App) StartUpdateAndRestart(latestVersion string) error {
 		return errors.New("missing latest version")
 	}
 
-	// If we already have a prepared update for this version, apply it now.
-	if st, err := a.loadPreparedUpdateState(); err == nil && st != nil && st.Version == latestVersion {
-		a.emitEvent("update:status", map[string]any{"message": "Applying update…"})
+	exePath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("failed to resolve executable path: %w", err)
+	}
+	exePath = filepath.Clean(exePath)
+	kind := installKind(runtime.GOOS, exePath)
 
-		exePath, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("failed to resolve executable path: %w", err)
-		}
-		exePath = filepath.Clean(exePath)
+	// If we already have a prepared update for this version, apply it now.
+	if st, err := a.loadPreparedUpdateState(); err == nil && st != nil && st.Version == latestVersion && updateapplylogic.Kind(st.Kind) == kind {
+		a.emitEvent("update:status", map[string]any{"message": "Applying update…"})
 
 		installPath, err := updateapplylogic.DetermineInstallPath(runtime.GOOS, exePath)
 		if err != nil {
 			return err
 		}
-		if err := ensureInstallParentDirWritable(installPath); err != nil {
-			msg := fmt.Sprintf("Install location not writable: %v", err)
-			a.emitEvent("update:error", map[string]any{"message": msg})
-			return errors.New(msg)
-		}
-
 		updaterPath, err := updateapplylogic.DetermineUpdaterPath(runtime.GOOS, exePath)
 		if err != nil {
 			return err
@@ -119,13 +116,31 @@ func (a *App) StartUpdateAndRestart(latestVersion string) error {
 			return fmt.Errorf("updater helper not found at %s: %w", updaterPath, err)
 		}
 
-		cmd := exec.Command(updaterPath,
+		args := []string{
 			"--pid", strconv.Itoa(os.Getpid()),
 			"--install-path", installPath,
-			"--artifact-path", st.Artifact,
 			"--sha256", st.Sha256,
 			"--relaunch=true",
-		)
+		}
+		if kind == updateapplylogic.KindInstaller {
+			// The setup program replaces the helper too, and Windows will not
+			// overwrite a program that is running: run a copy from elsewhere.
+			copyPath := filepath.Join(filepath.Dir(a.preparedUpdateStatePath()), "rawrequest-updater-run.exe")
+			if err := copyFileContents(updaterPath, copyPath); err != nil {
+				return fmt.Errorf("could not prepare the updater: %w", err)
+			}
+			updaterPath = copyPath
+			args = append(args, "--installer-path", st.Artifact)
+		} else {
+			if err := ensureInstallParentDirWritable(installPath); err != nil {
+				msg := fmt.Sprintf("RawRequest cannot update itself here because it may not change %s (%v). Download the new version from the releases page instead.", filepath.Dir(installPath), err)
+				a.emitEvent("update:error", map[string]any{"message": msg})
+				return errors.New(msg)
+			}
+			args = append(args, "--artifact-path", st.Artifact)
+		}
+
+		cmd := exec.Command(updaterPath, args...)
 		// On Windows the updater must not inherit a CWD inside the install
 		// directory, otherwise os.Rename on that directory fails with
 		// ERROR_ACCESS_DENIED.
@@ -158,12 +173,6 @@ func (a *App) StartUpdateAndRestart(latestVersion string) error {
 
 	a.emitEvent("update:status", map[string]any{"message": "Starting update…"})
 
-	exePath, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("failed to resolve executable path: %w", err)
-	}
-	exePath = filepath.Clean(exePath)
-
 	updaterPath, err := updateapplylogic.DetermineUpdaterPath(runtime.GOOS, exePath)
 	if err != nil {
 		return err
@@ -172,7 +181,7 @@ func (a *App) StartUpdateAndRestart(latestVersion string) error {
 		return fmt.Errorf("updater helper not found at %s: %w", updaterPath, err)
 	}
 
-	artifactURL, err := updateapplylogic.BuildArtifactURL(runtime.GOOS, latestVersion, githubOwner, githubRepo)
+	asset, err := updateapplylogic.AssetName(runtime.GOOS, latestVersion, kind)
 	if err != nil {
 		return err
 	}
@@ -183,7 +192,7 @@ func (a *App) StartUpdateAndRestart(latestVersion string) error {
 		return err
 	}
 
-	artifactPath, shaHex, err := downloadUpdateArtifact(artifactURL, artifactDir, func(written, total int64) {
+	artifactPath, shaHex, err := downloadVerifiedRelease(releaseDownloadBase, latestVersion, asset, artifactDir, func(written, total int64) {
 		a.emitEvent("update:progress", updateapplylogic.BuildDownloadProgressPayload(written, total))
 	})
 	if err != nil {
@@ -196,6 +205,7 @@ func (a *App) StartUpdateAndRestart(latestVersion string) error {
 		Version:    latestVersion,
 		Artifact:   artifactPath,
 		Sha256:     shaHex,
+		Kind:       string(kind),
 		UpdatedAt:  time.Now().Format(time.RFC3339),
 		Downloaded: true,
 	})
@@ -210,6 +220,83 @@ func (a *App) StartUpdateAndRestart(latestVersion string) error {
 func (a *App) ClearPreparedUpdate() {
 	a.clearPreparedUpdateState()
 	a.emitEvent("update:status", map[string]any{"message": "Cleared prepared update."})
+}
+
+// releaseDownloadBase is where release files come from; tests point it at a
+// local server.
+var releaseDownloadBase = "https://github.com"
+
+// installKind says whether this copy of the app was put in place by the
+// Windows setup program, which then also has to be what updates it.
+func installKind(goos, exePath string) updateapplylogic.Kind {
+	if goos != "windows" {
+		return updateapplylogic.KindArchive
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(exePath), updateapplylogic.InstallerMarker)); err == nil {
+		return updateapplylogic.KindInstaller
+	}
+	return updateapplylogic.KindArchive
+}
+
+// downloadVerifiedRelease downloads one file of a release and keeps it only
+// if its SHA-256 is the one the release publishes for it. A download that was
+// cut short, damaged or swapped on the way is deleted and reported.
+func downloadVerifiedRelease(base, version, asset, destDir string, onProgress func(written, total int64)) (path string, sha256Hex string, err error) {
+	sums, err := fetchSmallFile(updateapplylogic.ReleaseAssetURL(base, githubOwner, githubRepo, version, updateapplylogic.ChecksumsAsset), 1<<20)
+	if err != nil {
+		return "", "", fmt.Errorf("could not read the checksums of this release, so the update was not downloaded: %w", err)
+	}
+	want, err := updateapplylogic.ChecksumFor(sums, asset)
+	if err != nil {
+		return "", "", fmt.Errorf("the update was not downloaded: %w", err)
+	}
+	path, got, err := downloadUpdateArtifact(updateapplylogic.ReleaseAssetURL(base, githubOwner, githubRepo, version, asset), destDir, onProgress)
+	if err != nil {
+		return "", "", err
+	}
+	if got != want {
+		_ = os.Remove(path)
+		return "", "", fmt.Errorf("the downloaded update does not match its published checksum and was deleted (expected %s, got %s)", want, got)
+	}
+	return path, got, nil
+}
+
+func fetchSmallFile(url string, limit int64) ([]byte, error) {
+	client := &http.Client{Timeout: 30 * time.Second}
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "RawRequest-Updater")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, limit))
+}
+
+func copyFileContents(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 func downloadUpdateArtifact(url string, destDir string, onProgress func(written, total int64)) (path string, sha256Hex string, err error) {

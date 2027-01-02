@@ -1,0 +1,89 @@
+//go:build windows
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	seeMaskNoCloseProcess = 0x00000040 // give us the process, so we can wait for it
+	seeMaskNoAsync        = 0x00000100
+	seeMaskFlagNoUI       = 0x00000400 // no error boxes; the permission prompt still shows
+	swShowNormal          = 1
+)
+
+// shellExecuteInfo is SHELLEXECUTEINFOW.
+type shellExecuteInfo struct {
+	cbSize       uint32
+	fMask        uint32
+	hwnd         uintptr
+	lpVerb       *uint16
+	lpFile       *uint16
+	lpParameters *uint16
+	lpDirectory  *uint16
+	nShow        int32
+	hInstApp     uintptr
+	lpIDList     uintptr
+	lpClass      *uint16
+	hkeyClass    uintptr
+	dwHotKey     uint32
+	hIcon        uintptr
+	hProcess     uintptr
+}
+
+var procShellExecuteEx = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
+
+// runInstallerElevated starts a program with administrator rights (Windows
+// asks the user first) and waits for it to finish.
+func runInstallerElevated(file, parameters string, timeout time.Duration) (uint32, error) {
+	verb, err := windows.UTF16PtrFromString("runas")
+	if err != nil {
+		return 0, err
+	}
+	filePtr, err := windows.UTF16PtrFromString(file)
+	if err != nil {
+		return 0, err
+	}
+	paramPtr, err := windows.UTF16PtrFromString(parameters)
+	if err != nil {
+		return 0, err
+	}
+
+	info := shellExecuteInfo{
+		fMask:        seeMaskNoCloseProcess | seeMaskNoAsync | seeMaskFlagNoUI,
+		lpVerb:       verb,
+		lpFile:       filePtr,
+		lpParameters: paramPtr,
+		nShow:        swShowNormal,
+	}
+	info.cbSize = uint32(unsafe.Sizeof(info))
+
+	ok, _, callErr := procShellExecuteEx.Call(uintptr(unsafe.Pointer(&info)))
+	if ok == 0 {
+		return 0, fmt.Errorf("could not start %s: %w", file, callErr)
+	}
+	if info.hProcess == 0 {
+		return 0, errors.New("the setup program started but cannot be waited for")
+	}
+	process := windows.Handle(info.hProcess)
+	defer windows.CloseHandle(process)
+
+	status, err := windows.WaitForSingleObject(process, uint32(timeout/time.Millisecond))
+	if err != nil {
+		return 0, err
+	}
+	if status == uint32(windows.WAIT_TIMEOUT) {
+		return 0, fmt.Errorf("the setup program was still running after %s", timeout)
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(process, &code); err != nil {
+		return 0, err
+	}
+	return code, nil
+}

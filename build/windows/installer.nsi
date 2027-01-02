@@ -43,6 +43,8 @@ RequestExecutionLevel admin
 ; --------------------------------
 
 Var AddToPath
+; "1" when RawRequest is already installed, so this run is an update
+Var IsUpdate
 
 ; --------------------------------
 ; Modern UI Configuration
@@ -104,7 +106,13 @@ Section "RawRequest (required)" SEC_MAIN
   CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" "$INSTDIR\${PRODUCT_NAME}.exe"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\Uninstall.lnk" "$INSTDIR\uninstall.exe"
-  CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\${PRODUCT_NAME}.exe"
+  ; An update run without windows (the in-app updater, winget upgrade) leaves
+  ; the desktop alone: the shortcut may have been removed on purpose.
+  IfSilent 0 desktop_shortcut
+  StrCmp $IsUpdate "1" desktop_shortcut_done
+  desktop_shortcut:
+    CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\${PRODUCT_NAME}.exe"
+  desktop_shortcut_done:
 
   ; Write uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -141,6 +149,23 @@ Section "Add to PATH (enables rawrequest CLI & MCP)" SEC_PATH
     SendMessage ${HWND_BROADCAST} ${WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
   path_already_set:
 SectionEnd
+
+; Runs before anything else. Sections are referred to by name, so this has
+; to come after them.
+Function .onInit
+  StrCpy $IsUpdate "0"
+  ReadRegStr $0 ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "InstallLocation"
+  StrCmp $0 "" init_done
+  StrCpy $IsUpdate "1"
+
+  ; A run without windows cannot ask, and would add the folder to PATH every
+  ; time. On an update, keep what was chosen when RawRequest was installed.
+  IfSilent 0 init_done
+  ReadRegStr $0 ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "AddedToPath"
+  StrCmp $0 "1" init_done
+  SectionSetFlags ${SEC_PATH} 0
+  init_done:
+FunctionEnd
 
 ; Section descriptions
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
