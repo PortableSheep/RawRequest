@@ -1,4 +1,5 @@
 import { Component, ChangeDetectionStrategy, ElementRef, ViewChild, AfterViewInit, input, output, OnDestroy, effect, inject, untracked } from '@angular/core';
+import { APP_BRIDGE } from '../../services/app-bridge.contract';
 
 import { basicSetup, EditorView } from 'codemirror';
 import { EditorState, Compartment, Prec } from '@codemirror/state';
@@ -91,6 +92,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   private readonly toast = inject(ToastService);
   private readonly searchService = inject(EditorSearchService);
   private readonly ws = inject(WorkspaceStateService);
+  private readonly appBridge = inject(APP_BRIDGE);
 
   private requestBlockIndex: RequestBlock[] = [];
 
@@ -686,7 +688,8 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
       getEnvironments: () => this.environments() || {},
       getCurrentEnv: () => this.currentEnv() || '',
       getSecrets: () => this.secrets() || {},
-      getRequestIndexAtPos: (state, pos) => this.getRequestIndexAtPos(state, pos)
+      getRequestIndexAtPos: (state, pos) => this.getRequestIndexAtPos(state, pos),
+      lintWithService: (content) => this.appBridge.lintHttp(content)
     });
   }
 

@@ -43,6 +43,7 @@ func RunLoadTest(opts *Options, version string) int {
 		runner.SetSecretResolver(opts.SecretResolver)
 	}
 	runner.LoadFile(parsed)
+	runner.UseWorkspace(opts.Root, nil)
 	probe, err := runner.PrepareLoad(req)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %s\n", err)

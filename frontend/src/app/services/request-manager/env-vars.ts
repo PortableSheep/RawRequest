@@ -1,4 +1,5 @@
 import type { FileTab } from '../../models/http.models';
+import { effectiveEnvironments, effectiveVariables } from '../../utils/shared-env';
 
 export function getActiveEnvNameForFile(file: FileTab | undefined, currentEnv: string): string {
   if (file?.selectedEnv && file.selectedEnv.length) {
@@ -17,9 +18,9 @@ export function getCombinedVariablesForFile(
     return {};
   }
 
-  const variables: { [key: string]: string } = { ...file.variables };
+  const variables: { [key: string]: string } = effectiveVariables(file);
   const activeEnvName = getActiveEnvNameForFile(file, currentEnv);
-  const envVars = (activeEnvName && file.environments) ? (file.environments[activeEnvName] || {}) : {};
+  const envVars = activeEnvName ? (effectiveEnvironments(file)[activeEnvName] || {}) : {};
   Object.assign(variables, envVars, file.sessionVariables);
   return variables;
 }

@@ -93,7 +93,7 @@ func junitReport(runs []fileRun) ([]byte, error) {
 				c.Skipped = &junitDetail{Message: xmlText(r.Error)}
 			case r.Error != "":
 				c.Error = &junitDetail{Message: xmlText(r.Error), Text: r.Method + " " + xmlText(r.URL)}
-			case r.Status >= 400:
+			case r.Status >= 400 && !r.StatusExpected:
 				c.Failure = &junitDetail{Message: "status " + strings.TrimSpace(r.StatusText), Text: r.Method + " " + xmlText(r.URL)}
 			}
 			add(c)

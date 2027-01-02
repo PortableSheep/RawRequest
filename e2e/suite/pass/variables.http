@@ -1,0 +1,24 @@
+@fileVar = from the file
+@nested = {{suite}}-{{fileVar}}
+@env.test.override = file wins
+
+### Every layer resolves
+@expect body.headers.x-suite == e2e
+@expect body.headers.x-file == from the file
+@expect body.headers.x-nested == e2e-from the file
+@expect body.headers.x-greeting == hello from _env.http
+@expect body.headers.x-dotenv == from dotenv
+@expect body.headers.x-override == file wins
+@expect body.headers.x-cli == from -V
+@expect body.headers.x-uuid matches ^[0-9a-f]{8}-[0-9a-f]{4}-
+@expect body.headers.x-private == private-token-123456
+GET {{baseUrl}}/echo
+X-Suite: {{suite}}
+X-File: {{fileVar}}
+X-Nested: {{nested}}
+X-Greeting: {{greeting}}
+X-Dotenv: {{DOTENV_VALUE}}
+X-Override: {{override}}
+X-Cli: {{cliVar}}
+X-Uuid: {{$uuid}}
+X-Private: {{privateToken}}

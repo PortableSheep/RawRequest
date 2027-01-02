@@ -1,0 +1,8 @@
+# expect-output: did not succeed
+@name first
+GET {{baseUrl}}/status/503
+
+###
+@name second
+@depends first
+GET {{baseUrl}}/echo

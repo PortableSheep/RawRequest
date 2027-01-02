@@ -1,0 +1,47 @@
+{
+  "displayName": "",
+  "environments": {},
+  "groups": [],
+  "requests": [
+    {
+      "name": "job",
+      "title": "Polls until the job is done",
+      "method": "GET",
+      "url": "{{baseUrl}}/jobs/{{jobId}}",
+      "headers": {},
+      "options": {},
+      "retry": "5 2s",
+      "delay": "250ms",
+      "expect": [
+        "status == 200",
+        "body.state == \"done\"",
+        "header Content-Type contains json"
+      ]
+    },
+    {
+      "name": "cleanup",
+      "title": "Only outside production",
+      "method": "DELETE",
+      "url": "{{baseUrl}}/jobs/{{jobId}}",
+      "headers": {},
+      "options": {},
+      "if": "{{env}} != prod",
+      "save": "./out/{{$uuid}}.json",
+      "openapi": "../openapi.yaml"
+    },
+    {
+      "method": "POST",
+      "url": "{{baseUrl}}/later",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\n  \"a\": 1\n}",
+      "depends": "../auth/login.http#login, job",
+      "options": {},
+      "skip": true
+    }
+  ],
+  "variables": {
+    "delay": "this is a variable, not a directive"
+  }
+}

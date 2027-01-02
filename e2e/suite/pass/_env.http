@@ -1,0 +1,4 @@
+# Shared by every file in this suite. The test writes baseUrl into
+# http-client.env.json next to this file before it runs anything.
+@suite = e2e
+@env.test.greeting = hello from _env.http

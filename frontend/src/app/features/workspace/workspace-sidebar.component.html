@@ -6,8 +6,11 @@
 } @else {
   <header class="side__head">
     <span class="side__name" [title]="workspace.folder()">{{ workspace.name() }}</span>
-    <button type="button" class="rr-icon-btn" title="New file" aria-label="New file" (click)="creating.set(true)">
+    <button type="button" class="rr-icon-btn" title="New file" aria-label="New file" (click)="creating.set('file')">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+    </button>
+    <button type="button" class="rr-icon-btn" title="New folder" aria-label="New folder" (click)="creating.set('folder')">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5" /></svg>
     </button>
     <button type="button" class="rr-icon-btn" title="Open another folder" aria-label="Open another folder" (click)="workspace.chooseFolder()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
@@ -19,37 +22,59 @@
   <input type="search" class="side__filter" placeholder="Filter" aria-label="Filter files and requests" autocomplete="off" spellcheck="false"
     [ngModel]="query()" (ngModelChange)="query.set($event)" />
   @if (creating()) {
-    <input #newName class="side__filter" placeholder="Name, e.g. users/list" aria-label="New file name"
-      autocomplete="off" spellcheck="false" (keydown.enter)="create(newName)" (keydown.escape)="$event.stopPropagation(); creating.set(false)" />
+    <input #newName class="side__filter" [placeholder]="creating() === 'folder' ? 'Folder, e.g. api/users' : 'Name, e.g. users/list'"
+      [attr.aria-label]="creating() === 'folder' ? 'New folder name' : 'New file name'"
+      autocomplete="off" spellcheck="false" (keydown.enter)="create(newName)" (keydown.escape)="$event.stopPropagation(); creating.set('')" />
   }
   @if (workspace.error()) { <p class="side__note" role="alert">{{ workspace.error() }}</p> }
   <ul class="tree" aria-label="Request files">
     @for (row of rows(); track row.id) {
-      <li class="tree__row" [style.--depth]="row.depth" [class.tree__row--current]="row.kind === 'file' && row.path === currentPath()">
-        <button type="button" class="tree__main" [attr.aria-expanded]="row.kind === 'request' ? null : row.open"
-          [title]="row.kind === 'request' ? row.request.method + ' ' + row.request.url : row.label"
-          (click)="activate(row)" (keydown)="onTreeKey($event, row)">
-          @if (row.kind === 'request') {
-            <span class="tree__method" [attr.data-method]="row.request.method">{{ row.request.method }}</span>
-          } @else {
-            <svg class="tree__chevron" [class.tree__chevron--open]="row.open" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+      <li class="tree__row" [attr.data-row]="row.id" [style.--depth]="row.depth" [class.tree__row--current]="row.kind === 'file' && row.path === currentPath()" [class.tree__row--adding]="row.kind === 'folder' && editId() === row.id"
+        (contextmenu)="openMenu($event, row)">
+        @if (edit(); as editing) {
+          @if (editing.row.id === row.id) {
+            <input #editName class="side__filter tree__edit" [value]="editing.value" [attr.aria-label]="editing.label" [placeholder]="editing.kind === 'move' ? 'Folder; empty for the top' : 'Name'"
+              [attr.list]="editing.kind === 'move' ? 'workspace-folders' : null" autocomplete="off" spellcheck="false"
+              (keydown.enter)="submitEdit(editName)" (keydown.escape)="$event.stopPropagation(); cancelEdit()" (blur)="cancelEdit()" />
           }
-          <span class="tree__label" [class.tree__label--folder]="row.kind === 'folder'">{{ row.label }}</span>
-          @if (row.kind === 'file' && row.count) { <span class="tree__count">{{ row.count }}</span> }
-        </button>
-        @if (row.kind === 'request') {
-          <button type="button" class="tree__action" [disabled]="busy()" title="Run" [attr.aria-label]="'Run ' + row.label"
-            (click)="requestRun.emit({ path: row.path, index: row.request.index })">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
+        }
+        @if (!(editId() === row.id && row.kind === 'file')) {
+          <button type="button" class="tree__main" [attr.aria-expanded]="row.kind === 'request' ? null : row.open"
+            [title]="row.kind === 'request' ? row.request.method + ' ' + row.request.url : row.label"
+            (click)="activate(row)" (keydown)="onTreeKey($event, row)">
+            @if (row.kind === 'request') {
+              <span class="tree__method" [attr.data-method]="row.request.method">{{ row.request.method }}</span>
+            } @else {
+              <svg class="tree__chevron" [class.tree__chevron--open]="row.open" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+            }
+            <span class="tree__label" [class.tree__label--folder]="row.kind === 'folder'">{{ row.label }}</span>
+            @if (row.kind === 'file' && row.count) { <span class="tree__count">{{ row.count }}</span> }
           </button>
-        } @else if (row.kind === 'file') {
-          <button type="button" class="tree__action" title="Show in file manager" [attr.aria-label]="'Show ' + row.label + ' in the file manager'" (click)="reveal(row.path)">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5" /></svg>
-          </button>
+          @if (row.kind === 'file' && gitMarker(row.git); as git) {
+            <span class="tree__git" [attr.data-git]="row.git" role="img" [title]="'Git: ' + git.label" [attr.aria-label]="'Git: ' + git.label">{{ git.letter }}</span>
+          }
+          @if (row.kind === 'request') {
+            <button type="button" class="tree__action" [disabled]="busy()" title="Run" [attr.aria-label]="'Run ' + row.label"
+              (click)="requestRun.emit({ path: row.path, index: row.request.index })">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
+            </button>
+          } @else {
+            <button type="button" class="tree__action" title="More actions" aria-haspopup="menu" [attr.aria-expanded]="menuId() === row.id"
+              [attr.aria-label]="'More actions for ' + row.label" (click)="openMenu($event, row)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" /></svg>
+            </button>
+          }
         }
       </li>
     } @empty {
       <li class="side__note">{{ query() ? 'Nothing matches the filter.' : workspace.loading() ? 'Loading…' : 'This folder has no .http files yet.' }}</li>
     }
   </ul>
+  <datalist id="workspace-folders">
+    @for (folder of workspace.folders(); track folder) { <option [value]="folder"></option> }
+  </datalist>
+  @if (menu(); as open) {
+    <app-workspace-row-menu [items]="menuItems()" [x]="open.x" [y]="open.y" [label]="'Actions for ' + open.row.label"
+      (choose)="chooseFromMenu($event)" (closed)="closeMenu()" />
+  }
 }

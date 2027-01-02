@@ -95,10 +95,11 @@ func initSecretResolver() cli.SecretResolver {
 
 func startMCPServer(opts *cli.Options) error {
 	return mcpserver.Serve(mcpserver.Options{
-		DefaultEnv:     opts.Environment,
-		SecretResolver: opts.SecretResolver,
-		Version:        app.Version,
-		Workspace:      opts.Workspace,
-		AllowHosts:     opts.AllowHosts,
+		DefaultEnv:        opts.Environment,
+		SecretResolver:    opts.SecretResolver,
+		Version:           app.Version,
+		Workspace:         opts.Workspace,
+		AllowHosts:        opts.AllowHosts,
+		AllowSecretStores: opts.AllowSecretStores,
 	})
 }

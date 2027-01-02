@@ -14,6 +14,14 @@ export interface Request {
   noHistory?: boolean;
   isMock?: boolean;
   options?: RequestOptions;
+  /** Flow control and checks, as written; the service interprets them (internal/cli/flow.go). */
+  retry?: string;
+  delay?: string;
+  if?: string;
+  skip?: boolean;
+  expect?: string[];
+  save?: string;
+  openapi?: string;
 }
 
 /** Transport settings from @directives; mirrors engine.Options in Go. */
@@ -65,6 +73,10 @@ export interface ResponsePreview {
   redirects?: RedirectHop[];
   /** Not sent, because a request it depends on failed. */
   skipped?: boolean;
+  /** An @expect on the status passed, so a 4xx or 5xx here is what the file asked for. */
+  statusExpected?: boolean;
+  /** The other file this step ran from, when it is an @depends on another file. */
+  source?: string;
   cancelled?: boolean;
 }
 
@@ -242,9 +254,23 @@ export interface ResponseData {
   redirects?: RedirectHop[];
   /** Not sent, because a request it depends on failed. */
   skipped?: boolean;
+  /** An @expect on the status passed, so a 4xx or 5xx here is what the file asked for. */
+  statusExpected?: boolean;
+  /** The other file this step ran from, when it is an @depends on another file. */
+  source?: string;
   cancelled?: boolean;
   /** From a run with a @no-history request: show it, but never write it to disk. */
   noHistory?: boolean;
+}
+
+/** What the environment files around a request file define. Private values arrive masked. */
+export interface SharedEnv {
+  /** The sidebar folder the search stopped at; empty when the file is outside it. */
+  root: string;
+  files: string[];
+  problems: string[];
+  environments: { [env: string]: { [key: string]: string } };
+  variables: { [key: string]: string };
 }
 
 export interface FileTab {
@@ -257,6 +283,8 @@ export interface FileTab {
   responseData: { [requestIndex: number]: ResponseData };
   groups: string[];
   selectedEnv?: string;
+  /** From `http-client.env.json`, `_env.http` and `.env` files; see utils/shared-env.ts. */
+  shared?: SharedEnv;
   displayName?: string;
   filePath?: string;  // Full path to the file on disk (if opened from file system)
   savedContent?: string; // Content of the file as saved on disk (used to track dirty state)

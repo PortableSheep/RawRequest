@@ -23,6 +23,8 @@ type runPayload struct {
 	Environment  string                       `json:"environment"`
 	Variables    map[string]string            `json:"variables"`
 	Environments map[string]map[string]string `json:"environments"`
+	// WorkspaceRoot is the folder open in the sidebar, if the file is in it.
+	WorkspaceRoot string `json:"workspaceRoot"`
 	// Overrides were typed by the user (-V); Session holds values captured by
 	// scripts in earlier runs, which are never expanded further.
 	Overrides map[string]string `json:"overrides"`
@@ -62,6 +64,7 @@ type runResult struct {
 func (a *App) newRunner(p runPayload) *cli.Runner {
 	runner := cli.NewRunner(&cli.Options{File: p.FilePath, Environment: p.Environment, Variables: p.Overrides}, Version)
 	runner.LoadFile(&cli.ParsedHttpFile{Variables: p.Variables, Environments: p.Environments})
+	runner.UseWorkspace(p.WorkspaceRoot, nil)
 	runner.RestoreScriptVariables(p.Session)
 	runner.SetJar(a.cookieJar(p.jarKey()))
 	if vault, err := a.getSecretVault(); err == nil {

@@ -20,6 +20,9 @@
         <option value="" selected disabled>Copy as…</option>
         @for (format of codeFormats; track format.id) { <option [value]="format.id">{{ format.label }}</option> }
       </select>
+      <button #compareButton type="button" class="rr-btn rr-btn--ghost" [class.rr-btn--ghost-active]="comparing()"
+        [disabled]="!compareCandidates().length" [attr.aria-pressed]="comparing()" (click)="toggleCompare()"
+        [title]="compareCandidates().length ? 'Show what changed since an earlier response to this request' : 'Nothing to compare with yet: run this request again'">Compare</button>
       <button type="button" class="rr-btn rr-btn--ghost" (click)="replayRequest.emit(current)">Run again</button>
     } @else {
       <span class="response__title">Response</span>
@@ -64,6 +67,11 @@
     }
     @for (warning of current.response?.warnings; track $index) { <p class="notice notice--warning">{{ warning }}</p> }
 
+    @if (comparing()) {
+      <div class="response__panel">
+        <app-response-diff [current]="current" [candidates]="compareCandidates()" (closed)="closeCompare()"></app-response-diff>
+      </div>
+    } @else {
     <div class="tabs" role="tablist" aria-label="Response" (keydown)="onTabKey($event)">
       @for (t of tabs(); track t.id) {
         <button type="button" role="tab" class="tabs__tab" [attr.data-tab]="t.id" [attr.aria-selected]="tab() === t.id"
@@ -127,6 +135,7 @@
         }
       }
     </div>
+    }
   } @else if (!isLoading()) {
     <div class="response__idle">
       <p>Run a request to see its response here.</p>

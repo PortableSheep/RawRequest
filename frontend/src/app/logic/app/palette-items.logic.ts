@@ -1,6 +1,7 @@
 import type { PaletteItem } from '../../components/command-palette/command-palette.logic';
 import { toTreeRequests, type TreeFile, type TreeRequest, type WorkspaceRequestRef } from '../../features/workspace';
 import type { FileTab } from '../../models/http.models';
+import { envNamesOf } from '../../utils/shared-env';
 
 export interface PaletteSources {
   tabs: FileTab[];
@@ -32,7 +33,7 @@ export function buildPaletteItems(s: PaletteSources): PaletteItem[] {
 
   return [
     ...toTreeRequests(current?.requests ?? []).map((r) => requestItem(`here#${r.index}`, r, '', (run) => s.goTo(r.index, run))),
-    ...Object.keys(current?.environments ?? {})
+    ...envNamesOf(current)
       .filter((env) => env !== s.currentEnv)
       .map((env): PaletteItem => ({ id: `env:${env}`, kind: 'environment', title: `Use ${env}`, run: () => s.setEnv(env) })),
     ...s.commands.map((c): PaletteItem => ({ ...c, id: `command:${c.title}`, kind: 'command' })),

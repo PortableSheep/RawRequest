@@ -1,0 +1,4 @@
+# expect-output: still failing
+@retry 2 5ms
+@expect body.state == done
+GET {{baseUrl}}/jobs/never

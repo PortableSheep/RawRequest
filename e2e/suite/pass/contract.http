@@ -1,0 +1,5 @@
+### The response must be what the OpenAPI document describes
+@openapi ./openapi.yaml
+@save ./out/pet.json
+@expect status == 200
+GET {{baseUrl}}/pets/1

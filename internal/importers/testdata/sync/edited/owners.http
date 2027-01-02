@@ -1,0 +1,11 @@
+# Owners, moved here from "Pet Shop.http".
+@baseUrl = http://localhost:8080/v1
+@ownerId = o-77
+
+### Get an owner
+# @operation GET /owners/{ownerId}
+@name owner
+@group owners
+@auth basic admin {{secret:adminPassword}}
+GET {{baseUrl}}/owners/{{ownerId}}
+Accept: application/json

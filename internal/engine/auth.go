@@ -54,6 +54,8 @@ func parseAuth(tokens []string) (authSpec, error) {
 		return authSpec{}, nil
 	case "basic", "digest":
 		return spec, need(2, spec.kind+" <username> <password>")
+	case "ntlm":
+		return spec, need(2, `ntlm <username> <password> (username may be DOMAIN\user or user@domain)`)
 	case "bearer":
 		return spec, need(1, "bearer <token>")
 	case "apikey":
@@ -69,7 +71,7 @@ func parseAuth(tokens []string) (authSpec, error) {
 		}
 		return spec, spec.validateOAuth()
 	}
-	return spec, fmt.Errorf("unknown @auth scheme %q (use basic, bearer, apikey, digest, aws, oauth2 or none)", tokens[0])
+	return spec, fmt.Errorf("unknown @auth scheme %q (use basic, bearer, apikey, digest, ntlm, aws, oauth2 or none)", tokens[0])
 }
 
 func (a authSpec) require(keys ...string) error {
@@ -88,6 +90,11 @@ func (a authSpec) prepare(ctx context.Context, in *Input, body string, client *h
 	switch a.kind {
 	case "", "digest":
 		return nil, nil
+	case "ntlm":
+		// The handshake happens in the transport; see ntlm.go.
+		if err := a.useNTLM(in, client); err != nil {
+			return nil, err
+		}
 	case "basic":
 		setHeader(in.Headers, "Authorization", basicAuth(a.args[0], a.args[1]))
 	case "bearer":

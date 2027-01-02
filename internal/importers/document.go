@@ -38,6 +38,10 @@ type request struct {
 	Directives  []string
 	Comments    []string
 	Pre, Post   []string // scripts, outermost first
+	// Operation identifies the OpenAPI operation a request was generated
+	// from ("GET /pets/{id} getPet"). It is written as a comment that
+	// "import --sync" finds again after the request has been edited.
+	Operation string
 }
 
 func (r *request) header(name string) string {
@@ -134,6 +138,9 @@ func (d *document) render() string {
 func (d *document) renderRequest(sb *strings.Builder, r request) {
 	name := d.uniqueName(r.Name)
 	fmt.Fprintf(sb, "\n### %s\n", name)
+	if r.Operation != "" {
+		sb.WriteString(operationMarker + r.Operation + "\n")
+	}
 	for _, comment := range r.Comments {
 		for _, line := range strings.Split(strings.TrimSpace(comment), "\n") {
 			// "# @name" would be read as a directive.

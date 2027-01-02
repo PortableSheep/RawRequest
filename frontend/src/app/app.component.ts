@@ -32,7 +32,7 @@ import { OutlinePanelComponent } from "./components/outline-panel/outline-panel.
 import { CommandPaletteComponent } from "./components/command-palette/command-palette.component";
 import type { PaletteItem } from "./components/command-palette/command-palette.logic";
 import { buildPaletteItems } from "./logic/app/palette-items.logic";
-import { WorkspaceFolderService, WorkspaceSidebarComponent, type WorkspaceRequestRef } from "./features/workspace";
+import { SharedEnvService, WorkspaceFolderService, WorkspaceSidebarComponent, type WorkspaceRequestRef } from "./features/workspace";
 import { runnableIndexes } from "./services/http/run-payload";
 import { ActiveRequestOverlayComponent } from "./components/active-request-overlay/active-request-overlay.component";
 import { ToastContainerComponent } from "./components/toast-container/toast-container.component";
@@ -117,6 +117,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly appBridge = inject(APP_BRIDGE);
 
   readonly workspace = inject(WorkspaceFolderService);
+  private readonly sharedEnv = inject(SharedEnvService); // keeps environment files in step
   readonly live = inject(LiveSessionService);
 
   readonly shortcutHint = shortcutHint;

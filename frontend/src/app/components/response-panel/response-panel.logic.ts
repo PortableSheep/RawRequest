@@ -60,7 +60,7 @@ function failedTests({ response }: ChainEntryPreview): number {
 /** Failed by itself, rather than being skipped after another failure. */
 function isFailure({ response }: ChainEntryPreview): boolean {
   return !!response && !response.skipped && !response.cancelled
-    && (!!response.error || response.status >= 400 || !!response.assertions?.some((a) => !a.passed));
+    && (!!response.error || (response.status >= 400 && !response.statusExpected) || !!response.assertions?.some((a) => !a.passed));
 }
 
 export function getStatusClassForEntry(entry: ChainEntryPreview): string {
@@ -74,7 +74,7 @@ export function getStatusClassForEntry(entry: ChainEntryPreview): string {
   if (failedTests(entry)) {
     return 'rr-status rr-status--error';
   }
-  if (status === 101 || (status >= 200 && status < 300)) {
+  if (status === 101 || (status >= 200 && status < 300) || (status >= 400 && entry.response.statusExpected)) {
     return 'rr-status rr-status--success';
   }
   if (status >= 400 || status === 0) {

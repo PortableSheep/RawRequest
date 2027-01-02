@@ -1,4 +1,15 @@
 import { InjectionToken, inject } from '@angular/core';
+
+export interface ParserDiagnostic {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  severity: 'error' | 'warning';
+  code: string;
+  message: string;
+}
+import type { SharedEnv } from '../models/http.models';
 import type { app as AppModels, importers as ImportersModels } from '@wailsjs/go/models';
 import type { ServiceConnection } from './service-connection.service';
 import { WailsAppBridgeService } from './wails-app-bridge.service';
@@ -24,7 +35,17 @@ export interface AppBridgeContract {
   readFileContents(path: string): Promise<string>;
   openFolderDialog(): Promise<string>;
   listWorkspace(dir: string): Promise<AppModels.WorkspaceFile[]>;
+  /** The service parser's own findings; lines and columns are 1-based. */
+  lintHttp(content: string): Promise<ParserDiagnostic[]>;
+  getWorkspaceEnv(filePath: string, workspaceRoot: string): Promise<Omit<SharedEnv, 'root'> | null>;
   createHttpFile(dir: string, name: string): Promise<string>;
+  renameWorkspaceFile(dir: string, path: string, newName: string): Promise<string>;
+  moveWorkspaceFile(dir: string, path: string, folder: string): Promise<string>;
+  duplicateWorkspaceFile(dir: string, path: string): Promise<string>;
+  deleteWorkspaceFile(dir: string, path: string): Promise<string>;
+  createWorkspaceFolder(dir: string, name: string): Promise<string>;
+  listWorkspaceFolders(dir: string): Promise<string[]>;
+  workspaceGitStatus(dir: string): Promise<Record<string, string>>;
   openImportFilesDialog(): Promise<string[]>;
   openImportDirectoryDialog(): Promise<string>;
   importPaths(paths: string[]): Promise<ImportersModels.ImportResult>;

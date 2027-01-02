@@ -146,7 +146,11 @@ func (o *openAPI) operation(path, method string, item, op object) request {
 	if note := op.str("description"); note != "" && note != r.Name {
 		r.Comments = append(r.Comments, note)
 	}
-	r.URL = o.base(path, item, op) + strings.NewReplacer("{", "{{", "}", "}}").Replace(path)
+	r.Operation = operationKey(method, path)
+	if id := strings.Join(strings.Fields(op.str("operationId")), " "); id != "" {
+		r.Operation += " " + id
+	}
+	r.URL = o.base(path, item, op) + urlPath(path)
 
 	var query, form, optional []pair
 	var cookies []string

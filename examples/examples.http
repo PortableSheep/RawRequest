@@ -250,16 +250,17 @@ GET https://httpbun.com/get
 # users/concurrency, spawn rate/ramp-up, wait time (think time), duration vs total
 # request count, and an optional global RPS cap.
 #
-# Supported @load keys (canonical + common aliases):
-#   - Concurrency: concurrent, users, concurrency
-#   - Total requests: iterations, amount, requests, count
-#   - Duration: duration, runtime, time
+# @load settings:
+#   - Users at once: users
+#   - Total requests: iterations
+#   - Duration: duration
 #   - Ramp/spawn: start, max, rampUp, spawnRate
 #   - Wait/think time: delay, waitMin, waitMax
-#   - Throughput cap: requestsPerSecond, rps
+#   - Throughput cap: rps
+#   - Stop when too many fail: failRate
 #
 # Notes:
-#   - If neither duration nor iterations/amount is provided, RawRequest defaults to 10 total requests.
+#   - If neither duration nor iterations is given, RawRequest defaults to 10 total requests.
 #   - "delay" is a fixed per-user pause between requests.
 #   - "waitMin/waitMax" enables a random per-user pause (uniform) between requests.
 #   - "failureRateThreshold" aborts the run early once total failure rate exceeds the threshold.
@@ -271,9 +272,9 @@ GET https://httpbun.com/get
 @load users=5 duration=10s
 GET https://httpbun.com/get
 
-### Total request count (alias: amount) + concurrency (alias: concurrency)
+### A fixed number of requests instead of a duration
 @name loadTestIterations
-@load concurrency=10 amount=100
+@load users=10 iterations=100
 GET https://httpbun.com/delay/1
 
 ### Ramp users over time using spawn rate (users/sec)
@@ -570,10 +571,11 @@ documents
 # 14. CUSTOM HEADERS & AUTHENTICATION
 ###############################################################################
 
+### group: Authentication ###
+
 ### Basic Authentication
 @name basicAuth
 GET https://httpbun.com/basic-auth/user/passwd
-### group: Authentication ###
 Authorization: Basic dXNlcjpwYXNzd2Q=
 
 ### Bearer Token Authentication

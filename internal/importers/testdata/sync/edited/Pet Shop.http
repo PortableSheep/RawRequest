@@ -1,0 +1,103 @@
+# Imported from OpenAPI: Pet Shop
+# Maintained by hand since the first import. Do not regenerate.
+
+@baseUrl = http://localhost:8080/v1
+@env.staging.baseUrl = https://staging.petshop.test/v1
+@ownerId = o-1
+@petId = 1337
+@traceId = abc-123
+
+### health
+# @operation GET /health health
+@name health
+@timeout 2000
+GET {{baseUrl}}/health
+X-Trace: {{traceId}}
+
+> {
+  assert(response.status === 200, 'service is down');
+}
+
+### Login (added by hand)
+@name login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "{{secret:adminPassword}}"
+}
+
+> {
+  setVar('token', response.json.token);
+}
+
+# Folder: pets
+
+### List pets
+# @operation GET /pets listPets
+# Optional query parameters: species=string
+@name List pets
+@group pets
+@depends login
+@auth bearer {{token}}
+GET {{baseUrl}}/pets?limit=5&species=cat
+Accept: application/json
+X-Trace: {{traceId}}
+
+### Make a new pet
+# @operation POST /pets createPet
+// my notes: the API rejects names longer than 40 characters
+@name makePet
+@group pets
+@depends login
+@auth bearer {{token}}
+< {
+  // delete stale state before posting
+  const stamp = Date.now();
+  setVar('petName', 'Rex-' + stamp);
+}
+POST {{baseUrl}}/pets?dryRun=false HTTP/1.1
+Content-Type: application/json
+Accept: application/json
+Idempotency-Key: {{$uuid}}
+
+{
+  "name": "{{petName}}",
+  "tag": "dog",
+  "vaccinated": true
+}
+
+> {
+  assert(response.status === 201, 'pet was not created');
+  setVar('petId', response.json.id);
+}
+
+### Get a pet
+# @operation GET /pets/{petId} getPet
+@name Get a pet
+@group pets
+@depends makePet
+@auth bearer {{token}}
+GET {{baseUrl}}/pets/{{petId}}?include=owner
+Accept: application/json
+If-None-Match: "abc"
+
+> {
+  assert(response.json.name.startsWith('Rex-'));
+}
+
+### Delete a pet
+# @operation DELETE /pets/{petId} deletePet
+@name Delete a pet
+@group pets
+@auth bearer {{token}}
+DELETE {{baseUrl}}/pets/{{petId}}
+X-Confirm: yes
+
+### Raw text probe (added by hand)
+POST {{baseUrl}}/echo
+Content-Type: text/plain
+
+# @operation GET /pets listPets
+GET /this/is/body/text

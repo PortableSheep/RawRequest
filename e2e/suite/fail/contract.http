@@ -1,0 +1,3 @@
+# expect-output: /id
+@openapi ../pass/openapi.yaml
+GET {{baseUrl}}/pets/broken

@@ -1,4 +1,5 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
+import { effectiveEnvironments, effectiveVariables, envNamesOf } from '../utils/shared-env';
 import type { FileTab, HistoryItem } from '../models/http.models';
 import { generateFileId, isFileDirty, normalizeFileTab } from '../utils/file-tab-utils';
 import { WorkspaceFacadeService, type ImportCollectionResult, type ImportSource, type OpenFileResult } from './workspace-facade.service';
@@ -174,8 +175,12 @@ export class WorkspaceStateService {
 
   readonly currentFileEnvironments = computed<string[]>(() => {
     const file = this.currentFileView();
-    return Object.keys(file.environments || {});
+    return envNamesOf(file);
   });
+
+  /** What the editor completes, lints and previews: the file plus its environment files. */
+  readonly currentEnvironments = computed(() => effectiveEnvironments(this.currentFileView()));
+  readonly currentVariables = computed(() => effectiveVariables(this.currentFileView()));
 
   readonly currentFileRequestNames = computed<string[]>(() => {
     const file = this.currentFileView();

@@ -131,6 +131,12 @@ the app's own `Origin`, so web pages and other users cannot drive it.
   tests.
 * **Workspace:** `features/workspace/` holds the folder sidebar. Its files come
   from `App.ListWorkspace`; open tabs replace the saved version of their file.
+  Renaming, moving, duplicating and deleting go through
+  `internal/app/workspace_files.go`, which refuses any path that is not inside
+  the folder once symlinks are resolved, never replaces a file, and deletes by
+  moving to the trash. The tab of a renamed or moved file follows it; the tab
+  of a deleted file stays open without a path. Git markers come from
+  `App.WorkspaceGitStatus`.
 * **Response panel:** `components/response-panel/` shows one step of a run at a
   time (body, headers, tests, timing, request sent). `live-session.component`
   replaces it while a WebSocket or streaming response is open.

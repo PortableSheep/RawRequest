@@ -16,6 +16,19 @@ brew install --cask rawrequest
 ```bash
 curl -fsSL https://raw.githubusercontent.com/portablesheep/RawRequest/main/scripts/install.sh | bash
 ```
+On Linux (x86_64) this installs to `~/.local/bin` without sudo. The app needs
+GTK 3 and WebKitGTK 4.1; the script tells you if they are missing.
+
+**Debian / Ubuntu (.deb):** download `rawrequest_<version>_amd64.deb` from
+[Releases](https://github.com/portablesheep/RawRequest/releases), then:
+```bash
+sudo apt install ./rawrequest_*_amd64.deb
+```
+
+**Windows (Scoop):**
+```powershell
+scoop install https://github.com/portablesheep/RawRequest/releases/latest/download/rawrequest.json
+```
 
 **Windows (PowerShell):**
 ```powershell
@@ -32,8 +45,8 @@ RawRequest compiled as a single Go binary operates in three distinct, seamless m
 
 | Mode | Command / Environment | Purpose | Key Capabilities |
 | :--- | :--- | :--- | :--- |
-| **Desktop Mode** | **RawRequest Desktop (GUI)** | Premium visual workspace for building, debugging, and mock prototyping | Folder sidebar, response tests and timing, WebSocket sessions, encrypted secrets, load test charts |
-| **CLI Mode** | `rawrequest run` / `load` | CI/CD pipelines, shell scripting, and high-concurrency benchmarks | Whole folders, data files, JUnit and HTML reports, importers, ramp-up and failure thresholds |
+| **Desktop Mode** | **RawRequest Desktop (GUI)** | Visual workspace for building, debugging, and mock prototyping | Folder sidebar, response tests and timing, WebSocket sessions, encrypted secrets, load test charts |
+| **CLI Mode** | `rawrequest run` / `lint` / `load` | CI/CD pipelines, shell scripting, and high-concurrency benchmarks | Whole folders, data files, JUnit and HTML reports, importers, ramp-up and failure thresholds |
 | **MCP Mode** | `rawrequest mcp` | Direct stdio bridge for AI developer assistants (Claude, Copilot) | Limited to one folder (and, if you like, to certain hosts), run and edit requests |
 
 ---
@@ -202,6 +215,74 @@ Inside any `< { ... }` mock or initializer handler script, RawRequest exposes a 
 
 ---
 
+## Workspaces: Shared Environments and Folders
+
+A folder of `.http` files is a workspace. Put values every file needs in one
+place instead of repeating `@env` lines:
+
+| File | What it holds | Commit it? |
+| :--- | :--- | :--- |
+| `http-client.env.json` | `{ "dev": { "baseUrl": "…" }, "$shared": { … } }` (the JetBrains format) | Yes |
+| `http-client.private.env.json` | Same shape, for tokens and passwords. Values are masked in the app and removed from printed output and reports (`-o body` prints the response untouched) | No |
+| `_env.http` | `@name = value` and `@env.dev.name = value` lines shared by the folder | Yes |
+| `.env`, `.env.local` | `NAME=value` lines | No |
+
+Files are read from the workspace root (the folder you opened, `--root`, or the
+enclosing Git repository) down to the request file's folder; the nearest one
+wins, and anything written in the request file itself wins over all of them.
+`rawrequest envs api.http` shows the result and where it came from.
+
+Requests can depend on requests in other files:
+
+```http
+### orders/list.http
+@depends ../auth/login.http#login
+GET {{baseUrl}}/orders
+Authorization: Bearer {{login.response.body.token}}
+```
+
+## Checks, Retries and Flow
+
+```http
+@name job
+# Up to 5 more tries, 2s apart, until the checks pass
+@retry 5 2s
+# Wait before sending
+@delay 500ms
+# Skipped, not failed, when this is false
+@if {{stage}} != production
+@expect status == 200
+@expect body.state == done
+@expect header Content-Type contains json
+@expect time < 800
+# The response must match the document
+@openapi ./openapi.yaml
+# Write the body to a file
+@save ./out/job.json
+GET {{baseUrl}}/jobs/{{start.response.body.id}}
+```
+
+`@expect` takes `== != < <= > >= contains matches exists` (and `not`) on
+`status`, `time`, `size`, `header <Name>`, `body` and `body.path[0].field`.
+`@skip` leaves a request out. `@save` only writes inside the request file's
+folder or its workspace. Scripts can share code with
+`require('./lib/sign.js')` and make a request of their own with
+`sendRequest(url)` or `sendRequest({ method, url, headers, body })`.
+
+## Secrets From Your Password Manager
+
+```http
+Authorization: Bearer {{secret:op://Engineering/api/token}}
+X-Key: {{secret:vault://secret/data/api#key}}
+X-Db:  {{secret:aws-sm://prod/db#password}}
+X-Env: {{secret:env://API_TOKEN}}
+X-File: {{secret:file://~/.config/api/token}}
+```
+
+These call the `op`, `vault` and `aws` tools you are already signed in to. The
+value is used for the request and removed from output and reports.
+`@auth ntlm <user> <password> [domain]` signs in to Windows-integrated services.
+
 ## CLI Mode
 
 ### `rawrequest run` — Execute Requests
@@ -231,6 +312,15 @@ rawrequest run signup.http --data users.csv --bail
 The exit code is 1 when a request or an assertion fails. When a request fails,
 the requests that depend on it are skipped.
 
+### `rawrequest lint` — Check Files Without Sending Anything
+```bash
+rawrequest lint api/                 # file:line:column: severity: message
+rawrequest lint api/ --json --strict # for editors and CI; --strict fails on warnings
+```
+Reports unknown methods and directives, names used twice, `@depends` on
+requests that do not exist or lead back to themselves, and variables nothing
+defines.
+
 ### `rawrequest import` — Bring Your Collections
 ```bash
 rawrequest import MyApi.postman_collection.json --dir ./api
@@ -238,6 +328,12 @@ rawrequest import MyApi.postman_collection.json --dir ./api
 Reads Postman, Insomnia and Bruno collections and OpenAPI documents, and turns
 their scripts, auth and environments into `.http` files. In the app you can also
 paste a cURL command into the editor.
+
+Keep imported files current as the API changes:
+```bash
+rawrequest import openapi.yaml --dir api --sync --dry-run   # show what would change
+rawrequest import openapi.yaml --dir api --sync             # add new operations, keep your edits
+```
 
 ### `rawrequest load` — Stress Test APIs
 Turn any request into a concurrency benchmark:
@@ -290,7 +386,9 @@ Only `.http` files inside `--workspace` can be read or changed, and requests can
 only send body, certificate and `.proto` files from there. Add
 `--allow-host api.example.com` (repeatable) to limit where requests may go. It
 covers redirects, token addresses and `@proxy`, but not a proxy set in the
-environment that started the server.
+environment that started the server. Password-manager references
+(`{{secret:op://…}}`, `vault://`, `aws-sm://`) are refused unless you start the
+server with `--allow-secret-stores`.
 
 ### 2. Available Stdio AI Tools
 Once configured, the AI assistant can naturally invoke these tools:
@@ -305,18 +403,25 @@ Once configured, the AI assistant can naturally invoke these tools:
 
 ---
 
-## Premium Developer Experience (DX)
+## Desktop Editor
 
-RawRequest Desktop incorporates several advanced, premium editor features to keep your workflow fluent:
-
-*   **Folder Sidebar (<kbd>⌘ B</kbd>):** Open a folder and see every request in it. Filter, run or create files in place.
+*   **Folder Sidebar (<kbd>⌘ B</kbd>):** Open a folder and see every request in it. Filter, run or create files in place; right-click to rename, move, duplicate or delete (to the Trash), and see which files Git reports as changed.
+*   **Problems as you type:** The editor underlines what the parser that runs your requests cannot accept, so the editor and `rawrequest lint` never disagree.
 *   **Run All (<kbd>⌘ Shift ↵</kbd>):** Runs the file from top to bottom and opens the first step that failed.
-*   **Response Panel:** Search and filter JSON (`items[*].name`), preview images and HTML, see tests and timing, and copy a request as cURL and other languages.
+*   **Response Panel:** Search and filter JSON (`items[*].name`), preview images and HTML, see tests and timing, compare a response with an earlier one from history, and copy a request as cURL and other languages.
 *   **Console (<kbd>⌘ J</kbd>):** Script logs, mock traffic, and the variables and cookies of the current session.
 *   **Mock Param Linter Bypass:** Dynamic path parameters (e.g. `/users/{{id}}` matching `{{id}}` inside the JSON mock body) are automatically analyzed as locally-scoped mock parameters. The linter suppresses "Unknown Variable" warning diagnostics for them, guaranteeing a completely clean, warning-free editor panel.
 *   **Fuzzy Navigation Panels (with Mock Exclusions):** The Command Palette (<kbd>⌘ P</kbd>), which also finds files, environments and commands, and Outline Panel (<kbd>⌘ Shift O</kbd>) let you filter and jump across massive files in real-time. They automatically **exclude** `@mock` API definitions to prioritize standard outgoing client requests, while safely preserving execution indexes.
 *   **Unsaved Changes Guard & Silent File watcher:** The GUI monitors open files' disk timestamps. If a file is modified externally (e.g. saved by an AI coding agent or IDE) and you have no unsaved changes in RawRequest, the editor **silently and instantly reloads** the new content. If you have dirty edits, a clear prompt guards your work.
-*   **Compositor White-Flash Elimination:** Built with premium CSS-level compositor layers, setting background colors directly down to the lowest CodeMirror editor DOM leaves zero unpainted layers, guaranteeing a 100% smooth, dark-theme focus experience without annoying WebKit white-flashing.
+
+---
+
+## VS Code
+
+[editors/vscode](editors/vscode) is an extension that adds syntax colouring,
+a Run link above each request, an environment picker, problems from
+`rawrequest lint`, and a response view. It is not on the Marketplace yet; build
+it with `npm ci && npm run package` and install the `.vsix`.
 
 ---
 
@@ -335,16 +440,23 @@ cd frontend && npm install && cd ..
 ./scripts/dev-build.sh
 ```
 
-### Run Unit Tests
-Ensure everything is fully passing before contributing:
+### Run the Tests
 ```bash
-# Go backend test suite
+# Go unit tests plus the end-to-end suite (builds the binary and drives it
+# against a local server; needs frontend/dist, so build the frontend once)
 go test ./...
 
-# Frontend Vitest test suite
+# Frontend
 cd frontend && npm test
+
+# VS Code extension
+cd editors/vscode && npm ci && npm test
 ```
+
+The end-to-end scenarios are plain `.http` files in [e2e/suite](e2e/suite):
+everything under `pass/` must succeed and lint clean, everything under `fail/`
+must fail with the text on its first line. Add a file to cover a new case.
 
 ## License
 
-PolyForm Noncommercial License 1.0.0 — see [LICENSE](./LICENSE)
+MIT — see [LICENSE](./LICENSE). Free for personal and commercial use.

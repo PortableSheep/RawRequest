@@ -8,7 +8,7 @@ import { WorkspaceStateService } from './workspace-state.service';
 import { FileTab, Request, ResponseData, ActiveRunProgress } from '../models/http.models';
 import { buildChainItems } from './request-manager/chain-items';
 import { buildRunPayload, isRelativeUrl, type RunPayload } from './http/run-payload';
-import { isSuccessful, toResponseData } from './http/run-result';
+import { isSuccessful, toResponseData, type RunStep } from './http/run-result';
 import {
   applyResponseDataForFileId,
   applySessionVariables,
@@ -82,7 +82,9 @@ export class RequestManagerService {
   private async run(file: FileTab, requestIndex: number, payload: RunPayload): Promise<ResponseData> {
     const { steps, session } = await this.httpService.run(payload);
     const entries = steps.map((step) => {
-      const request = file.requests[step.index];
+      // A step from another file (@depends ../auth/login.http#login) has no
+      // request in this one; show it from what was sent.
+      const request = file.requests[step.index] ?? externalRequest(step);
       const response = toResponseData(step);
       const mockOffline = !!step.error && !step.skipped && isRelativeUrl(step.request?.url ?? step.url);
       return { request, index: step.index, response: mockOffline ? explainMockServerOffline(response, request.url) : response };
@@ -153,4 +155,14 @@ export class RequestManagerService {
   async cancelActiveRequest(): Promise<void> {
     if (this.activeRequestId) await this.httpService.cancelRequest(this.activeRequestId);
   }
+}
+
+/** Stands in for a request that lives in another file. */
+function externalRequest(step: RunStep): Request {
+  return {
+    name: step.request?.name || step.requestName || '',
+    method: step.request?.method ?? step.method,
+    url: step.request?.url ?? step.url,
+    headers: {},
+  } as Request;
 }

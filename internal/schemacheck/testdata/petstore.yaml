@@ -1,0 +1,204 @@
+openapi: 3.0.3
+info:
+  title: Pet Store
+  version: 1.0.0
+servers:
+  - url: https://api.petstore.test/v1
+  - url: https://{region}.petstore.test/api/{version}/
+    variables:
+      region: {default: eu}
+      version: {default: v1}
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      responses:
+        200:
+          description: A page of pets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Pet'}
+                  next: {type: string, nullable: true}
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createPet
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json; charset=utf-8:
+              schema: {$ref: '#/components/schemas/Pet'}
+        4XX:
+          $ref: '#/components/responses/Error'
+  /pets/mine:
+    get:
+      responses:
+        "200":
+          description: Whether the caller has pets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mine]
+                properties:
+                  mine: {type: boolean}
+                additionalProperties: false
+  /pets/{petId}:
+    get:
+      operationId: getPet
+      responses:
+        "200":
+          description: One pet
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Pet'}
+        "404":
+          $ref: '#/components/responses/Error'
+    delete:
+      responses:
+        "204":
+          description: Deleted
+  /owners/{ownerId}/pets/{petId}:
+    get:
+      responses:
+        "200":
+          description: A dog of an owner
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dog'}
+  /reports/{year}-{month}.json:
+    get:
+      responses:
+        "200":
+          description: A monthly report
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total]
+                properties:
+                  total: {type: integer, minimum: 0, exclusiveMinimum: true}
+  /shapes:
+    get:
+      responses:
+        "200":
+          description: Shapes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  oneOf:
+                    - $ref: '#/components/schemas/Circle'
+                    - $ref: '#/components/schemas/Square'
+  /ids:
+    get:
+      responses:
+        "200":
+          description: A number or a name
+          content:
+            application/*:
+              schema:
+                anyOf:
+                  - {type: integer}
+                  - {type: string, format: uuid}
+  /export:
+    get:
+      responses:
+        "200":
+          description: A spreadsheet
+          content:
+            text/csv:
+              schema: {type: string}
+  /ping:
+    $ref: '#/components/pathItems/Ping'
+  /legacy:
+    servers:
+      - url: https://old.petstore.test/legacy-api
+    get:
+      responses:
+        "200":
+          description: No schema
+          content:
+            application/json: {}
+components:
+  pathItems:
+    Ping:
+      get:
+        responses:
+          2XX:
+            description: Any success
+            content:
+              application/json:
+                schema:
+                  type: object
+                  required: [ok]
+                  properties:
+                    ok: {type: boolean}
+  responses:
+    Error:
+      description: An error
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: integer}
+        message: {type: string}
+    Owner:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        email: {type: string, format: email}
+      additionalProperties: false
+    Pet:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: integer, format: int64}
+        name: {type: string, minLength: 1}
+        price: {type: number}
+        tag: {type: string, nullable: true}
+        status: {type: string, enum: [available, sold], nullable: true}
+        born: {type: string, format: date}
+        tags:
+          type: array
+          items: {type: string}
+        owner:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Owner'
+        parent:
+          $ref: '#/components/schemas/Pet'
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/Pet'
+        - type: object
+          required: [breed]
+          properties:
+            breed: {type: string}
+    Circle:
+      type: object
+      required: [kind, radius]
+      properties:
+        kind: {type: string, enum: [circle]}
+        radius: {type: number}
+    Square:
+      type: object
+      required: [kind, side]
+      properties:
+        kind: {type: string, enum: [square]}
+        side: {type: number}

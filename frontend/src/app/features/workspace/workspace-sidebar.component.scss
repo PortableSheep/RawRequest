@@ -82,3 +82,19 @@ svg { flex-shrink: 0; width: 14px; height: 14px; fill: none; stroke: currentColo
 }
 .tree__row:hover .tree__action,
 .tree__row:focus-within .tree__action { opacity: 1; }
+
+.tree__edit { flex: 1; min-width: 0; height: 24px; margin: 1px 4px 1px calc(6px + var(--depth) * 14px); }
+// A new file or folder is named on a line of its own, below the folder it goes into.
+.tree__row--adding { flex-wrap: wrap; }
+.tree__row--adding .tree__edit { order: 3; flex: 1 1 100%; margin-left: calc(20px + var(--depth) * 14px); margin-bottom: 3px; }
+
+.tree__git {
+  flex-shrink: 0;
+  width: 16px;
+  text-align: center;
+  font: 600 10px var(--rr-font-mono);
+  color: var(--rr-warning);
+  cursor: default;
+  &[data-git='added'], &[data-git='untracked'] { color: var(--rr-success); }
+  &[data-git='deleted'], &[data-git='conflicted'] { color: var(--rr-error); }
+}

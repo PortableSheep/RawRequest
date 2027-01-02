@@ -1,6 +1,7 @@
 import type { FileTab } from '../../models/http.models';
 import type { ParsedHttpFile } from '../parser/parse-http-file';
 import { computeSelectedEnvAfterParse } from './tab-selection';
+import { envNamesOf } from '../../utils/shared-env';
 
 export function deriveFileDisplayName(raw: string | undefined, fallback?: string): string | undefined {
   const trimmed = raw?.trim();
@@ -39,7 +40,7 @@ export function buildUpdatedFileTabFromParsed(args: {
   content: string;
   parsed: ParsedHttpFile;
 }): FileTab {
-  const envNames = Object.keys(args.parsed.environments || {});
+  const envNames = envNamesOf({ environments: args.parsed.environments, shared: args.previousFile.shared });
   const selectedEnv = computeSelectedEnvAfterParse(args.previousFile.selectedEnv || '', envNames);
   return {
     ...args.previousFile,

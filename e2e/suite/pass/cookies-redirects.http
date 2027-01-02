@@ -1,0 +1,27 @@
+### The server sets a cookie
+# @name set
+@expect status == 200
+GET {{baseUrl}}/cookie/set
+
+### and the next request sends it back
+@depends set
+@expect status == 200
+@expect body.session == abc123
+GET {{baseUrl}}/cookie/need
+
+### Redirects are followed
+@expect status == 200
+@expect body.path == /echo
+GET {{baseUrl}}/redirect
+
+### unless told not to
+@no-redirect
+@expect status == 302
+@expect header Location contains /echo
+GET {{baseUrl}}/redirect
+
+### and a request can opt out of the cookie jar
+@depends set
+@no-cookies
+@expect status == 401
+GET {{baseUrl}}/cookie/need

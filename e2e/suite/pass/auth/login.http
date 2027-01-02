@@ -1,0 +1,12 @@
+### Shared login; other files depend on it with ../auth/login.http#login
+# @name login
+@expect status == 200
+@expect body.token exists
+POST {{baseUrl}}/login
+Content-Type: application/json
+
+{ "user": "ada", "password": "lovelace" }
+
+> {
+  setVar('loggedInAs', response.json.user);
+}

@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"rawrequest/internal/engine"
 	"rawrequest/internal/mockserver"
+	"rawrequest/internal/schemacheck"
 	sr "rawrequest/internal/scriptruntime"
+	"rawrequest/internal/secretproviders"
 )
 
 // SecretResolver can retrieve secret values by environment and key.
@@ -52,6 +55,15 @@ type Runner struct {
 	ctx            context.Context
 	jar            *engine.CookieJar
 	transport      engine.Input
+	// AllowSecretStores lets a confined runner resolve {{secret:op://…}},
+	// vault:// and aws-sm:// references. Unconfined runners always may.
+	AllowSecretStores bool
+	specs             map[string]*schemacheck.Spec // @openapi documents, by path
+	secretStore       *secretproviders.Resolver
+	secretProblem     string // why the last external secret could not be read
+	wsRoot            string
+	wsRead            func(string) ([]byte, error)
+	external          map[string]*externalRun // other files' requests, by "path#name"
 }
 
 // NewRunner creates a runner for opts.File. Call LoadFile to add the file's
@@ -84,28 +96,35 @@ func NewRunner(opts *Options, version string) *Runner {
 
 // ResponseResult holds the result of an HTTP request
 type ResponseResult struct {
-	RequestName  string               `json:"requestName,omitempty"`
-	Method       string               `json:"method"`
-	URL          string               `json:"url"`
-	Status       int                  `json:"status"`
-	StatusText   string               `json:"statusText"`
-	Headers      map[string]string    `json:"headers"`
-	Body         string               `json:"body"`
-	ResponseTime int64                `json:"responseTime"`
-	Timing       TimingInfo           `json:"timing"`
-	Size         int64                `json:"size"`
-	Error        string               `json:"error,omitempty"`
-	Cancelled    bool                 `json:"cancelled,omitempty"`
-	Skipped      bool                 `json:"skipped,omitempty"`
-	Warnings     []string             `json:"warnings,omitempty"`
-	Redirects    []engine.Redirect    `json:"redirects,omitempty"`
-	Request      *SentRequest         `json:"request,omitempty"`
-	ScriptLogs   []ScriptLogEntry     `json:"scriptLogs,omitempty"`
-	Assertions   []sr.AssertionResult `json:"assertions,omitempty"`
-	IsBinary     bool                 `json:"isBinary,omitempty"`
-	ContentType  string               `json:"contentType,omitempty"`
-	rawBody      []byte               // raw bytes for binary responses (not serialised)
-	report       *ResponseResult      // redacted copy for shared reports
+	RequestName  string            `json:"requestName,omitempty"`
+	Line         int               `json:"line,omitempty"` // of the request line in its file
+	Method       string            `json:"method"`
+	URL          string            `json:"url"`
+	Status       int               `json:"status"`
+	StatusText   string            `json:"statusText"`
+	Headers      map[string]string `json:"headers"`
+	Body         string            `json:"body"`
+	ResponseTime int64             `json:"responseTime"`
+	Timing       TimingInfo        `json:"timing"`
+	Size         int64             `json:"size"`
+	Error        string            `json:"error,omitempty"`
+	Cancelled    bool              `json:"cancelled,omitempty"`
+	Skipped      bool              `json:"skipped,omitempty"`
+	// Source is the other file this step came from, as @depends wrote it
+	// ("../auth/login.http"). Empty for the file being run.
+	Source string `json:"source,omitempty"`
+	// StatusExpected is set when an @expect on the status passed: the file
+	// asked for this status, so a 4xx or 5xx is then not a failure.
+	StatusExpected bool                 `json:"statusExpected,omitempty"`
+	Warnings       []string             `json:"warnings,omitempty"`
+	Redirects      []engine.Redirect    `json:"redirects,omitempty"`
+	Request        *SentRequest         `json:"request,omitempty"`
+	ScriptLogs     []ScriptLogEntry     `json:"scriptLogs,omitempty"`
+	Assertions     []sr.AssertionResult `json:"assertions,omitempty"`
+	IsBinary       bool                 `json:"isBinary,omitempty"`
+	ContentType    string               `json:"contentType,omitempty"`
+	rawBody        []byte               // raw bytes for binary responses (not serialised)
+	report         *ResponseResult      // redacted copy for shared reports
 }
 
 // TimingInfo contains request timing breakdown
@@ -140,6 +159,8 @@ func Run(opts *Options, version string) int {
 		return runList(opts)
 	case CommandEnvs:
 		return runEnvs(opts)
+	case CommandLint:
+		return runLint(opts)
 	case CommandRun:
 		return runRequests(opts, version)
 	case CommandLoad:
@@ -229,19 +250,35 @@ func runEnvs(opts *Options) int {
 		return 1
 	}
 
-	parsed := ParseHttpFile(string(content))
+	// Private values are masked: this output ends up in terminals and logs.
+	ws := LoadWorkspaceEnv(opts.File, opts.Root, nil)
+	parsed := ws.Masked().MergeInto(ParseHttpFile(string(content)))
 	envs := parsed.ListEnvironments()
 
+	if opts.Output == OutputJSON {
+		data, _ := json.MarshalIndent(map[string]any{"environments": parsed.Environments, "variables": parsed.Variables, "files": ws.Files}, "", "  ")
+		fmt.Println(string(data))
+		return 0
+	}
 	if len(envs) == 0 {
 		fmt.Println("No environments defined in file")
 		return 0
 	}
 
 	fmt.Printf("Environments in %s:\n\n", opts.File)
+	for _, file := range ws.Files {
+		fmt.Printf("  (includes %s)\n", file)
+	}
 	for _, env := range envs {
 		vars := parsed.Environments[env]
 		fmt.Printf("  %s:\n", env)
-		for k, v := range vars {
+		keys := make([]string, 0, len(vars))
+		for k := range vars {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			v := vars[k]
 			// Truncate long values
 			display := v
 			if len(display) > 50 {
@@ -259,7 +296,7 @@ func (r ResponseResult) RawBody() []byte { return r.rawBody }
 // Failed reports whether the step should fail a run: it errored, returned an
 // HTTP error status, or had a failing assertion.
 func (r ResponseResult) Failed() bool {
-	return r.Error != "" || r.Status >= 400 || r.FailedAssertions() > 0
+	return r.Error != "" || r.Status >= 400 && !r.StatusExpected || r.FailedAssertions() > 0
 }
 
 // FailedAssertions returns how many script assertions did not pass.
@@ -305,6 +342,15 @@ func (r *Runner) SetTransport(in engine.Input) { r.transport = in }
 // execution/ordering source, so callers of either surface see the same
 // shape rule.
 func outputResults(results []ResponseResult, format OutputFormat) {
+	if format != OutputBody {
+		// Everything but the bare body (which is for piping into other tools)
+		// shows the copy with secrets and private values removed.
+		shown := make([]ResponseResult, len(results))
+		for i, r := range results {
+			shown[i] = r.forReport()
+		}
+		results = shown
+	}
 	switch format {
 	case OutputQuiet:
 		// No output
@@ -339,8 +385,15 @@ func outputResults(results []ResponseResult, format OutputFormat) {
 			if r.RequestName != "" {
 				fmt.Printf("Request: %s\n", r.RequestName)
 			}
+			for _, warning := range r.Warnings {
+				fmt.Printf("Note: %s\n", warning)
+			}
 			if r.Error != "" {
 				fmt.Printf("Error: %s\n", r.Error)
+				continue
+			}
+			if r.Skipped {
+				fmt.Printf("%s %s\n", r.Method, r.URL)
 				continue
 			}
 			fmt.Printf("%s %s\n", r.Method, r.URL)

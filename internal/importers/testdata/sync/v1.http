@@ -1,0 +1,60 @@
+# Imported from OpenAPI: Pet Shop
+
+@baseUrl = https://api.petshop.test/v1
+@ownerId = o-1
+@petId = 42
+
+### health
+# @operation GET /health health
+@name health
+GET {{baseUrl}}/health
+
+# Folder: owners
+
+### Get an owner
+# @operation GET /owners/{ownerId}
+@name Get an owner
+@group owners
+@auth bearer {{token}}
+GET {{baseUrl}}/owners/{{ownerId}}
+Accept: application/json
+
+# Folder: pets
+
+### List pets
+# @operation GET /pets listPets
+# Optional query parameters: species=string
+@name List pets
+@group pets
+@auth bearer {{token}}
+GET {{baseUrl}}/pets?limit=20
+Accept: application/json
+
+### Create a pet
+# @operation POST /pets createPet
+@name Create a pet
+@group pets
+@auth bearer {{token}}
+POST {{baseUrl}}/pets
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Rex",
+  "tag": "dog"
+}
+
+### Get a pet
+# @operation GET /pets/{petId} getPet
+@name Get a pet
+@group pets
+@auth bearer {{token}}
+GET {{baseUrl}}/pets/{{petId}}
+Accept: application/json
+
+### Delete a pet
+# @operation DELETE /pets/{petId} deletePet
+@name Delete a pet
+@group pets
+@auth bearer {{token}}
+DELETE {{baseUrl}}/pets/{{petId}}

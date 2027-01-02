@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
+	"rawrequest/internal/secretproviders"
 	"rawrequest/internal/secretvaultlogic"
 	tpl "rawrequest/internal/templating"
 )
@@ -40,7 +42,10 @@ func (r *Runner) resolve(input string, responses map[string]map[string]interface
 func (r *Runner) expand(input string, responses map[string]map[string]interface{}, depth int) string {
 	return tpl.Replace(input, func(expr string) (string, bool) {
 		if key, ok := strings.CutPrefix(expr, "secret:"); ok {
-			return r.lookupSecret(strings.TrimSpace(key))
+			if key = strings.TrimSpace(key); secretproviders.IsReference(key) {
+				return r.lookupExternalSecret(key)
+			}
+			return r.lookupSecret(key)
 		}
 		value, trusted, ok := r.lookup(expr, responses)
 		if ok && trusted && depth < maxExpansionDepth {
@@ -103,6 +108,36 @@ func (r *Runner) lookupSecret(key string) (string, bool) {
 	}
 	r.warn(fmt.Sprintf("secret '%s' not found: %s", key, err))
 	return "", false
+}
+
+// lookupExternalSecret asks a password manager or secret store, as in
+// {{secret:op://vault/item/field}}. See package secretproviders.
+func (r *Runner) lookupExternalSecret(ref string) (string, bool) {
+	if r.secretStore == nil {
+		opts := secretproviders.Options{BaseDir: r.baseDir, ReadFile: r.transport.Options.ReadFile}
+		if opts.ReadFile != nil && !r.AllowSecretStores {
+			// A host that confines file access (the MCP server) runs files it
+			// did not write. Those may not pull from a password manager and
+			// send the value somewhere unless the person starting it agreed.
+			opts.Providers = []string{"env", "file"}
+		}
+		r.secretStore = secretproviders.New(opts)
+	}
+	// A relative file:// path belongs to the request file in use right now,
+	// which changes while a dependency in another folder runs. Making it
+	// absolute here also keeps the resolver's cache from mixing folders.
+	if rest, ok := strings.CutPrefix(ref, "file://"); ok && rest != "" && rest != "~" &&
+		!strings.HasPrefix(rest, "~/") && !filepath.IsAbs(rest) {
+		ref = "file://" + filepath.Join(absClean(r.baseDir), rest)
+	}
+	value, err := r.secretStore.Resolve(r.ctx, ref)
+	if err != nil {
+		r.secretProblem = err.Error() // written to be shown; never contains the value
+		r.warn(r.secretProblem)
+		return "", false
+	}
+	r.usedSecrets[value] = true
+	return value, true
 }
 
 const redactedText = "••••••"

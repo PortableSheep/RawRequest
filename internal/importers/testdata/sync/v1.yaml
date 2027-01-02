@@ -1,0 +1,69 @@
+openapi: 3.0.3
+info:
+  title: Pet Shop
+  version: 1.0.0
+servers:
+  - url: https://api.petshop.test/v1
+security:
+  - bearer: []
+paths:
+  /pets:
+    get:
+      operationId: listPets
+      summary: List pets
+      tags: [pets]
+      parameters:
+        - {name: limit, in: query, required: true, schema: {type: integer, example: 20}}
+        - {name: species, in: query, schema: {type: string}}
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Pet'}}}}}
+    post:
+      operationId: createPet
+      summary: Create a pet
+      tags: [pets]
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Pet'}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Pet'}}}}
+  /pets/{petId}:
+    parameters:
+      - {name: petId, in: path, required: true, schema: {type: integer, example: 42}}
+    get:
+      operationId: getPet
+      summary: Get a pet
+      tags: [pets]
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Pet'}}}}
+    delete:
+      operationId: deletePet
+      summary: Delete a pet
+      tags: [pets]
+      responses:
+        "204": {description: Deleted}
+  /owners/{ownerId}:
+    get:
+      summary: Get an owner
+      tags: [owners]
+      parameters:
+        - {name: ownerId, in: path, required: true, schema: {type: string, example: o-1}}
+      responses:
+        "200": {description: OK, content: {application/json: {schema: {type: object}}}}
+  /health:
+    get:
+      operationId: health
+      security: []
+      responses:
+        "200": {description: OK}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  schemas:
+    Pet:
+      type: object
+      required: [name]
+      properties:
+        id: {type: integer, readOnly: true}
+        name: {type: string, example: Rex}
+        tag: {type: string, example: dog}

@@ -193,6 +193,55 @@ export namespace app {
 
 }
 
+export namespace cli {
+	
+	export class Diagnostic {
+	    file?: string;
+	    line: number;
+	    column: number;
+	    endLine: number;
+	    endColumn: number;
+	    severity: string;
+	    code: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Diagnostic(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.file = source["file"];
+	        this.line = source["line"];
+	        this.column = source["column"];
+	        this.endLine = source["endLine"];
+	        this.endColumn = source["endColumn"];
+	        this.severity = source["severity"];
+	        this.code = source["code"];
+	        this.message = source["message"];
+	    }
+	}
+	export class WorkspaceEnv {
+	    environments: Record<string, any>;
+	    variables: Record<string, string>;
+	    files: string[];
+	    problems: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new WorkspaceEnv(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.environments = source["environments"];
+	        this.variables = source["variables"];
+	        this.files = source["files"];
+	        this.problems = source["problems"];
+	    }
+	}
+
+}
+
 export namespace importers {
 	
 	export class ImportedFile {

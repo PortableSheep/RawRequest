@@ -4,7 +4,7 @@ export const DEPENDS_LINE_REGEX = /^@depends\s+/i;
 export const LOAD_LINE_REGEX = /^@load\s+/i;
 export const MOCK_LINE_REGEX = /^@mock\s*/i;
 export const ANNOTATION_LINE_REGEX =
-  /^@(name|depends|group|load|timeout|no-history|no-redirect|no-cookies|no-cookie-jar|insecure|proxy|ca|cert|proto|auth|mockinit|mock|tab)(\s+|$)/i;
+  /^@(name|depends|group|load|timeout|no-history|no-redirect|no-cookies|no-cookie-jar|insecure|proxy|ca|cert|proto|auth|mockinit|mock|tab|retry|delay|if|skip|expect|save|openapi)(\s+|$)/i;
 
 export const PLACEHOLDER_REGEX = /\{\{([^}]+)\}\}/g;
 export const SECRET_PLACEHOLDER_REGEX = /^secret:(.+)$/;
