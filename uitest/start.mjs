@@ -21,6 +21,13 @@ const env = {
   ...process.env,
   HOME: home,
   USERPROFILE: home,
+  // Go reads these before HOME for the settings folder, where secrets live.
+  XDG_CONFIG_HOME: path.join(home, '.config'),
+  XDG_CACHE_HOME: path.join(home, '.cache'),
+  APPDATA: path.join(home, 'AppData', 'Roaming'),
+  LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+  // The system keychain is shared with a real install; keep the vault key in a file.
+  RAWREQUEST_NO_KEYRING: '1',
   GOPATH: goEnv('GOPATH'),
   GOCACHE: goEnv('GOCACHE'),
   GOMODCACHE: goEnv('GOMODCACHE'),
@@ -37,7 +44,12 @@ function run(name, command, args) {
   const log = fs.openSync(path.join(tmp, `${name}.log`), 'w');
   const child = spawn(command, args, { cwd: repo, env, stdio: ['ignore', log, log] });
   child.on('exit', (code) => {
-    console.error(`${name} exited (${code}); see ${path.join(tmp, `${name}.log`)}`);
+    if (stopping) return;
+    const file = path.join(tmp, `${name}.log`);
+    console.error(`${name} exited (${code}); the end of ${file}:`);
+    try {
+      console.error(fs.readFileSync(file, 'utf8').split('\n').slice(-40).join('\n'));
+    } catch { /* no log */ }
     stop(1);
   });
   children.push(child);

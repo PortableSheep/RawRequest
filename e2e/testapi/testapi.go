@@ -104,7 +104,8 @@ func Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"id": id, "state": state, "asks": n})
 	})
 	mux.HandleFunc("/cookie/set", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "session", Value: "abc123", Path: "/"})
+		// Not Secure: the tests talk plain HTTP to 127.0.0.1.
+		http.SetCookie(w, &http.Cookie{Name: "session", Value: "abc123", Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("/cookie/need", func(w http.ResponseWriter, r *http.Request) {

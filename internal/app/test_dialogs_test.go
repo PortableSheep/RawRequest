@@ -45,3 +45,17 @@ func TestDialogsAreUntouchedWithoutTheVariable(t *testing.T) {
 		t.Error("an unreadable file must mean no test answers")
 	}
 }
+
+func TestVaultLeavesTheKeychainAloneWhenTold(t *testing.T) {
+	t.Setenv(NoKeyringEnv, "1")
+	vault, err := NewSecretVault(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vault.keyringService != "" || vault.keyringUser != "" {
+		t.Fatalf("keychain still in use: %q %q", vault.keyringService, vault.keyringUser)
+	}
+	if _, err := vault.readKeyring(); err == nil {
+		t.Fatal("reading the keychain should be refused")
+	}
+}

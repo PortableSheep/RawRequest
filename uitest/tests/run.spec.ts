@@ -35,14 +35,16 @@ test('a status the file expects is not shown as a failure', async ({ app }) => {
 test('scripts, shared modules and cookies work as they do on the command line', async ({ app }) => {
   for (const file of ['scripts', 'cookies-redirects', 'bodies', 'variables', 'contract']) {
     await runFile(app, file);
-    await expect(responsePanel(app)).toContainText(/\d{3} /);
+    const panel = responsePanel(app);
+    await expect(panel.getByRole('tab', { name: 'Body' })).toBeVisible();
+    await expect(panel, `${file}.http failed to send`).not.toContainText(/Request failed/i);
     await expect(steps(app).locator('.rr-status--error'), `${file}.http has a failing request`).toHaveCount(0);
-    // Single-request files have no step list; their checks must still pass.
-    const tests = responsePanel(app).getByRole('tab', { name: /Tests/ });
-    if (await tests.count()) {
-      const [passed, total] = ((await tests.innerText()).match(/(\d+)\/(\d+)/) ?? ['', '0', '0']).slice(1).map(Number);
-      expect(passed, `${file}.http: checks of the shown request`).toBe(total);
-    }
+    // Every one of these files has checks; all of the shown request's must have run and passed.
+    const tests = panel.getByRole('tab', { name: /Tests/ });
+    await expect(tests, `${file}.http shows no checks`).toContainText(/\d+\/\d+/);
+    const [passed, total] = (await tests.innerText()).match(/(\d+)\/(\d+)/)!.slice(1).map(Number);
+    expect(total, `${file}.http ran no checks`).toBeGreaterThan(0);
+    expect(passed, `${file}.http: checks of the shown request`).toBe(total);
   }
 });
 
