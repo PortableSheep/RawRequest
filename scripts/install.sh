@@ -1,5 +1,5 @@
 #!/bin/bash
-# RawRequest macOS Installation Script
+# RawRequest Installation Script (macOS and Linux)
 # 
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/portablesheep/RawRequest/main/scripts/install.sh | bash
@@ -24,9 +24,97 @@ trap 'echo -e "\n${RED}Error: Installation failed at line $LINENO. Run with \"ba
 
 echo -e "${GREEN}Installing RawRequest...${NC}"
 
+# Linux: the tarball holds one binary, a menu entry and an icon. Everything
+# goes under the home folder, so no sudo is needed.
+install_linux() {
+    local arch
+    case "$(uname -m)" in
+        x86_64|amd64) arch="amd64" ;;
+        aarch64|arm64) arch="arm64" ;;
+        *)
+            echo -e "${RED}Error: there is no Linux build for $(uname -m).${NC}"
+            echo "Build from source: https://github.com/${REPO}#development"
+            exit 1
+            ;;
+    esac
+
+    local base="${RAWREQUEST_DOWNLOAD_BASE:-https://github.com/${REPO}/releases}"
+    if [ "$VERSION" = "latest" ]; then
+        VERSION=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name"' | sed -E 's/.*"([^"]+)".*/\1/')
+        if [ -z "$VERSION" ]; then
+            echo -e "${RED}Error: Could not determine latest version.${NC}"
+            exit 1
+        fi
+    fi
+    VERSION="v${VERSION#v}"
+    echo "Version: $VERSION"
+
+    local name="RawRequest-${VERSION}-linux-${arch}"
+    local tmp
+    tmp=$(mktemp -d)
+    trap "rm -rf '$tmp'" EXIT
+
+    echo "Downloading ${name}.tar.gz..."
+    if ! curl -fsSL "${base}/download/${VERSION}/${name}.tar.gz" -o "$tmp/${name}.tar.gz"; then
+        echo -e "${RED}Error: ${VERSION} has no Linux download for ${arch}.${NC}"
+        echo "Releases: https://github.com/${REPO}/releases (build from source: https://github.com/${REPO}#development)"
+        exit 1
+    fi
+
+    # Check the download against the release's checksum list.
+    if curl -fsSL "${base}/download/${VERSION}/SHA256SUMS.txt" -o "$tmp/SHA256SUMS.txt" 2>/dev/null && command -v sha256sum >/dev/null 2>&1; then
+        local want got
+        want=$(awk -v f="${name}.tar.gz" '{ n = $2; sub(/^\*/, "", n); sub(/^\.\//, "", n); if (n == f) { print $1; exit } }' "$tmp/SHA256SUMS.txt")
+        got=$(sha256sum "$tmp/${name}.tar.gz" | cut -d' ' -f1)
+        if [ -z "$want" ]; then
+            echo -e "${YELLOW}Warning: the checksum list does not mention this download; not verified.${NC}"
+        elif [ "$want" != "$got" ]; then
+            echo -e "${RED}Error: the download does not match its published checksum.${NC}"
+            exit 1
+        else
+            echo "Checksum verified."
+        fi
+    else
+        echo -e "${YELLOW}Warning: could not check the download (no checksum list or no sha256sum).${NC}"
+    fi
+
+    tar -xzf "$tmp/${name}.tar.gz" -C "$tmp"
+    local src="$tmp/${name}"
+    if [ ! -f "$src/rawrequest" ]; then
+        echo -e "${RED}Error: the download does not contain the rawrequest binary.${NC}"
+        exit 1
+    fi
+
+    local bin_dir="${BIN_DIR:-$HOME/.local/bin}"
+    local data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
+    mkdir -p "$bin_dir" "$data_dir/applications" "$data_dir/icons/hicolor/512x512/apps"
+    install -m 0755 "$src/rawrequest" "$bin_dir/rawrequest"
+    install -m 0644 "$src/rawrequest.png" "$data_dir/icons/hicolor/512x512/apps/rawrequest.png"
+    sed -e "s|^Exec=rawrequest|Exec=$bin_dir/rawrequest|" "$src/rawrequest.desktop" > "$data_dir/applications/rawrequest.desktop"
+    chmod 0644 "$data_dir/applications/rawrequest.desktop"
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$data_dir/applications" >/dev/null 2>&1 || true
+
+    echo -e "${GREEN}RawRequest ${VERSION} installed to $bin_dir/rawrequest${NC}"
+    if command -v ldconfig >/dev/null 2>&1 && ! ldconfig -p 2>/dev/null | grep -q 'libwebkit2gtk-4\.1'; then
+        echo -e "${YELLOW}RawRequest needs GTK 3 and WebKitGTK 4.1, which do not seem to be installed:${NC}"
+        echo "  Debian/Ubuntu:  sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0"
+        echo "  Fedora:         sudo dnf install gtk3 webkit2gtk4.1"
+        echo "  Arch:           sudo pacman -S gtk3 webkit2gtk-4.1"
+    fi
+    if [[ ":$PATH:" != *":$bin_dir:"* ]]; then
+        echo -e "${YELLOW}$bin_dir is not on your PATH. Add this to your shell profile:${NC}"
+        echo "  export PATH=\"$bin_dir:\$PATH\""
+    fi
+    echo "Run 'rawrequest' to open the app, or 'rawrequest help' for the command line."
+}
+
 # Check OS
+if [[ "$OSTYPE" == "linux"* ]]; then
+    install_linux
+    exit 0
+fi
 if [[ "$OSTYPE" != "darwin"* ]]; then
-    echo -e "${RED}Error: This installer only supports macOS.${NC}"
+    echo -e "${RED}Error: This installer supports macOS and Linux.${NC}"
     echo "For Windows, use the PowerShell installer:"
     echo "  irm https://raw.githubusercontent.com/${REPO}/main/scripts/install.ps1 | iex"
     exit 1

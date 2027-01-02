@@ -16,6 +16,19 @@ brew install --cask rawrequest
 ```bash
 curl -fsSL https://raw.githubusercontent.com/portablesheep/RawRequest/main/scripts/install.sh | bash
 ```
+On Linux (x86_64) this installs to `~/.local/bin` without sudo. The app needs
+GTK 3 and WebKitGTK 4.1; the script tells you if they are missing.
+
+**Debian / Ubuntu (.deb):** download `rawrequest_<version>_amd64.deb` from
+[Releases](https://github.com/portablesheep/RawRequest/releases), then:
+```bash
+sudo apt install ./rawrequest_*_amd64.deb
+```
+
+**Windows (Scoop):**
+```powershell
+scoop install https://github.com/portablesheep/RawRequest/releases/latest/download/rawrequest.json
+```
 
 **Windows (PowerShell):**
 ```powershell

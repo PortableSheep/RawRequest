@@ -320,8 +320,79 @@ jobs:
             dist/releases/*
             !dist/releases/installer-staging
 
+  build-linux:
+    # The oldest runner still offered: a binary built here also starts on
+    # newer distributions, but not the other way round.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get version (from release branch)
+        id: version
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF#refs/heads/}"
+          if [[ ! "$ref" =~ ^release\/v?([0-9]+\.[0-9]+\.[0-9]+([\-\+][0-9A-Za-z.\-]+)?)$ ]]; then
+            echo "Expected branch like release/1.2.3 or release/v1.2.3, got: $GITHUB_REF" >&2
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+
+      - name: Install Wails
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+
+      - name: Install frontend dependencies
+        run: |
+          cd frontend
+          npm install
+
+      - name: Build Linux
+        run: |
+          VERSION=${{ steps.version.outputs.version }}
+          wails build -platform linux/amd64 -tags webkit2_41 -ldflags "-X rawrequest/internal/app.Version=${VERSION}"
+
+      - name: Smoke check CLI commands (Linux)
+        run: |
+          set -euo pipefail
+          ./build/bin/RawRequest version
+          ./build/bin/RawRequest lint examples
+
+      - name: Package tarball and .deb
+        run: |
+          set -euo pipefail
+          VERSION=${{ steps.version.outputs.version }}
+          ./scripts/package_linux.sh "${VERSION}" amd64
+          # The package must install, with its dependencies, on a clean system.
+          sudo apt-get install -y "./dist/releases/rawrequest_${VERSION}_amd64.deb"
+          rawrequest version
+          test -f /usr/share/applications/rawrequest.desktop
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-release
+          path: dist/releases/*
+
   release:
-    needs: [build-macos, build-windows]
+    needs: [build-macos, build-windows, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -388,6 +459,9 @@ jobs:
 
       - name: List artifacts
         run: find artifacts -type f
+
+      - name: Write Scoop and winget manifests
+        run: ./scripts/package_manifests.sh '${{ steps.version.outputs.version }}' artifacts
 
       - name: Generate SHA256 checksums
         run: |
