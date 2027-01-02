@@ -64,7 +64,7 @@ func main() {
 
 	if opts.installerPath != "" {
 		os.Exit(runInstallerUpdate(opts, installPath, installerSteps{
-			verify:    verifySHA256,
+			lock:      lockVerified,
 			waitExit:  waitForPIDExit,
 			install:   runInstallerElevated,
 			relaunch:  relaunch,

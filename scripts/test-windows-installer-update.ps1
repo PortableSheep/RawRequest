@@ -90,6 +90,20 @@ try {
   Check ((InstalledVersion) -eq '0.0.1') 'the installed version is unchanged'
   Check (-not (Test-Path $bad)) 'the bad download is deleted'
 
+  Write-Host '== An update does not claim success while a copy of the app is still running'
+  $env:RR_STUB_SLEEP = '25'
+  $second = Start-Process "$inst\RawRequest.exe" -PassThru   # a copy the updater does not know about
+  $env:RR_STUB_SLEEP = '0'
+  Start-Sleep -Seconds 1
+  $blocked = "$work\run\blocked-setup.exe"
+  Copy-Item "$work\RawRequest-0.0.2-windows-setup.exe" $blocked
+  & "$work\updater.exe" --install-path $inst --installer-path $blocked --sha256 (Get-FileHash $blocked -Algorithm SHA256).Hash --relaunch=false
+  Check ($LASTEXITCODE -ne 0) 'the helper reports that the files could not be replaced'
+  Check ((InstalledVersion) -eq '0.0.1') 'Windows still lists version 0.0.1'
+  Check (Test-Path $blocked) 'the download is kept for another try'
+  Stop-Process -Id $second.Id -Force
+  $second.WaitForExit()
+
   Write-Host '== Update the way the app does'
   $env:RR_STUB_SLEEP = '6'
   $app = Start-Process "$inst\RawRequest.exe" -PassThru   # the "running app"

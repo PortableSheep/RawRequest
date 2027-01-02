@@ -3,8 +3,13 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -79,11 +84,40 @@ func runInstallerElevated(file, parameters string, timeout time.Duration) (uint3
 		return 0, err
 	}
 	if status == uint32(windows.WAIT_TIMEOUT) {
-		return 0, fmt.Errorf("the setup program was still running after %s", timeout)
+		return 0, fmt.Errorf("%w after %s", errInstallerStillRunning, timeout)
 	}
 	var code uint32
 	if err := windows.GetExitCodeProcess(process, &code); err != nil {
 		return 0, err
 	}
 	return code, nil
+}
+
+// lockVerified opens the file so that nothing else can write to it, delete
+// it or rename it, checks its SHA-256 through that same handle, and keeps it
+// open until release is called. The file sits in a folder the user can
+// write to and is about to be run with administrator rights: without the
+// hold, it could be swapped between the check and the run.
+func lockVerified(path, expectedHex string) (func(), error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	// Others may read (Windows has to, to run it) but not write or delete.
+	handle, err := windows.CreateFile(name, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, fmt.Errorf("could not open %s: %w", path, err)
+	}
+	file := os.NewFile(uintptr(handle), path)
+	h := sha256.New()
+	if _, err := io.Copy(h, file); err != nil {
+		file.Close()
+		return nil, err
+	}
+	want := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(expectedHex)), "sha256:")
+	if got := hex.EncodeToString(h.Sum(nil)); got != want {
+		file.Close()
+		return nil, fmt.Errorf("sha256 mismatch: expected %s, got %s", want, got)
+	}
+	return func() { file.Close() }, nil
 }

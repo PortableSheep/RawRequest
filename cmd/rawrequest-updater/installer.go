@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -8,10 +9,16 @@ import (
 	"rawrequest/cmd/rawrequest-updater/internal/updaterlogic"
 )
 
+// errInstallerStillRunning means the setup program did not finish in time
+// and may still be changing files.
+var errInstallerStillRunning = errors.New("the setup program is still running")
+
 // installerSteps are the things an installer update does to the machine, so
 // the order and the failure handling can be tested without doing them.
 type installerSteps struct {
-	verify    func(path, expectedHex string) error
+	// lock checks the file against its checksum and keeps it from being
+	// changed or replaced until release is called.
+	lock      func(path, expectedHex string) (release func(), err error)
 	waitExit  func(pid int, timeout time.Duration) error
 	install   func(installer, parameters string, timeout time.Duration) (exitCode uint32, err error)
 	relaunch  func(installPath string) error
@@ -23,43 +30,62 @@ type installerSteps struct {
 // Program Files, and it also keeps the uninstaller and the version Windows
 // shows up to date. Returns the process exit code.
 //
-// Whatever goes wrong, the app that was running is started again, so a
-// declined permission prompt leaves the user where they were.
+// Once the app has closed, whatever goes wrong the installed version is
+// started again, so a declined permission prompt leaves the user where they
+// were. It is not started while the app or the setup program may still be
+// running.
 func runInstallerUpdate(opts options, installPath string, steps installerSteps) int {
-	fail := func(format string, args ...any) int {
+	report := func(format string, args ...any) {
 		fmt.Fprintln(os.Stderr, "rawrequest-updater:", fmt.Sprintf(format, args...))
-		if opts.relaunch {
-			fmt.Printf("Starting the version that is installed...\n")
-			if err := steps.relaunch(installPath); err != nil {
-				fmt.Fprintln(os.Stderr, "rawrequest-updater: relaunch failed:", err)
-			}
-		}
-		return 1
 	}
-
-	// Checked before anything is run with administrator rights.
-	fmt.Printf("Verifying sha256 of %s...\n", opts.installerPath)
-	if err := steps.verify(opts.installerPath, opts.expectedSHA); err != nil {
-		_ = os.Remove(opts.installerPath)
-		steps.clearPrep()
-		return fail("the setup program was not run: %v", err)
+	reopen := func() {
+		if !opts.relaunch {
+			return
+		}
+		fmt.Printf("Starting the version that is installed...\n")
+		if err := steps.relaunch(installPath); err != nil {
+			report("relaunch failed: %v", err)
+		}
 	}
 
 	if opts.pid != 0 {
 		fmt.Printf("Waiting for PID %d to exit...\n", opts.pid)
 		if err := steps.waitExit(opts.pid, opts.waitTimeout); err != nil {
-			return fail("timed out waiting for app to exit: %v", err)
+			// The app is still open (an unsaved-changes question, perhaps):
+			// starting it again would only open a second copy.
+			report("the app did not close, so nothing was changed: %v", err)
+			return 1
 		}
+	}
+
+	// Checked, and held so it cannot be swapped, before anything is run with
+	// administrator rights.
+	fmt.Printf("Verifying sha256 of %s...\n", opts.installerPath)
+	release, err := steps.lock(opts.installerPath, opts.expectedSHA)
+	if err != nil {
+		_ = os.Remove(opts.installerPath)
+		steps.clearPrep()
+		report("the setup program was not run: %v", err)
+		reopen()
+		return 1
 	}
 
 	parameters := updaterlogic.InstallerParameters(installPath)
 	fmt.Printf("Running the setup program (%s)...\n", parameters)
-	code, err := steps.install(opts.installerPath, parameters, 10*time.Minute)
-	if err != nil {
-		return fail("the setup program did not run (was the permission prompt declined?): %v", err)
-	}
-	if code != 0 {
-		return fail("the setup program ended with code %d", code)
+	code, err := steps.install(opts.installerPath, parameters, 15*time.Minute)
+	release()
+	switch {
+	case errors.Is(err, errInstallerStillRunning):
+		report("%v; not starting the app while it may be changing files", err)
+		return 1
+	case err != nil:
+		report("the setup program did not run (was the permission prompt declined?): %v", err)
+		reopen()
+		return 1
+	case code != 0:
+		report("the setup program ended with code %d (is another copy of RawRequest still running?)", code)
+		reopen()
+		return 1
 	}
 
 	_ = os.Remove(opts.installerPath)
@@ -68,7 +94,7 @@ func runInstallerUpdate(opts options, installPath string, steps installerSteps) 
 	if opts.relaunch {
 		fmt.Printf("Relaunching...\n")
 		if err := steps.relaunch(installPath); err != nil {
-			fmt.Fprintln(os.Stderr, "rawrequest-updater: relaunch failed:", err)
+			report("relaunch failed: %v", err)
 			return 1
 		}
 	}

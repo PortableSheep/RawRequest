@@ -58,7 +58,9 @@ type Kind string
 
 const (
 	// KindArchive replaces the app's files with the ones in an archive.
-	KindArchive Kind = ""
+	// Not empty on purpose: a download saved by a version from before
+	// checksums were checked has no kind, so it is never taken for one.
+	KindArchive Kind = "archive"
 	// KindInstaller runs the Windows setup program, which is what put the
 	// app in Program Files and is the only thing allowed to change it there.
 	KindInstaller Kind = "installer"

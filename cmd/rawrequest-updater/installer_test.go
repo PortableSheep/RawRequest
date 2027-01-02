@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,7 +15,10 @@ import (
 func recorded(t *testing.T, opts options, verifyErr, waitErr, installErr error, code uint32) (exit int, calls []string, parameters string) {
 	t.Helper()
 	steps := installerSteps{
-		verify:   func(string, string) error { calls = append(calls, "verify"); return verifyErr },
+		lock: func(string, string) (func(), error) {
+			calls = append(calls, "verify")
+			return func() { calls = append(calls, "release") }, verifyErr
+		},
 		waitExit: func(int, time.Duration) error { calls = append(calls, "wait"); return waitErr },
 		install: func(_, p string, _ time.Duration) (uint32, error) {
 			calls = append(calls, "install")
@@ -46,7 +51,7 @@ func TestInstallerUpdateRunsInOrder(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("exit %d", exit)
 	}
-	want := []string{"verify", "wait", "install", "clear", "relaunch"}
+	want := []string{"wait", "verify", "install", "release", "clear", "relaunch"}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("got %v want %v", calls, want)
 	}
@@ -90,7 +95,7 @@ func TestDeclinedOrFailedInstallReopensTheInstalledApp(t *testing.T) {
 		if exit == 0 {
 			t.Errorf("%s: should report failure", name)
 		}
-		if want := []string{"verify", "install", "relaunch"}; !reflect.DeepEqual(calls, want) {
+		if want := []string{"verify", "install", "release", "relaunch"}; !reflect.DeepEqual(calls, want) {
 			t.Errorf("%s: got %v want %v", name, calls, want)
 		}
 		if !exists(file) {
@@ -101,7 +106,51 @@ func TestDeclinedOrFailedInstallReopensTheInstalledApp(t *testing.T) {
 
 func TestInstallerUpdateWithoutRelaunch(t *testing.T) {
 	exit, calls, _ := recorded(t, options{installerPath: installerFile(t), expectedSHA: "x"}, nil, nil, nil, 0)
-	if exit != 0 || !reflect.DeepEqual(calls, []string{"verify", "install", "clear"}) {
+	if exit != 0 || !reflect.DeepEqual(calls, []string{"verify", "install", "release", "clear"}) {
 		t.Fatalf("exit %d calls %v", exit, calls)
 	}
+}
+
+func TestNothingHappensWhileTheAppIsStillOpen(t *testing.T) {
+	file := installerFile(t)
+	exit, calls, _ := recorded(t, options{installerPath: file, expectedSHA: "x", pid: 42, relaunch: true}, nil, errors.New("waited 2m0s"), nil, 0)
+	if exit == 0 {
+		t.Fatal("should report failure")
+	}
+	if !reflect.DeepEqual(calls, []string{"wait"}) {
+		t.Fatalf("with the app still open nothing may be run, and no second copy started: %v", calls)
+	}
+	if !exists(file) {
+		t.Fatal("the download should be kept for the next attempt")
+	}
+}
+
+func TestAppIsNotStartedWhileSetupMayStillBeRunning(t *testing.T) {
+	exit, calls, _ := recorded(t, options{installerPath: installerFile(t), expectedSHA: "x", relaunch: true}, nil, nil, errInstallerStillRunning, 0)
+	if exit == 0 {
+		t.Fatal("should report failure")
+	}
+	for _, c := range calls {
+		if c == "relaunch" {
+			t.Fatalf("the app was started while its files may be half replaced: %v", calls)
+		}
+	}
+}
+
+func TestLockVerifiedChecksTheFile(t *testing.T) {
+	file := installerFile(t)                       // holds "setup"
+	const sum = "4b3a9b8a9e0a7a0b5d1e1d6c0f1f3a4b" // not its checksum
+	if _, err := lockVerified(file, sum); err == nil {
+		t.Fatal("a wrong checksum was accepted")
+	}
+	release, err := lockVerified(file, "SHA256:"+sha256Of("setup"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}
+
+func sha256Of(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
 }

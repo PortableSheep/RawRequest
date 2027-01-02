@@ -131,3 +131,12 @@ func TestCopyFileContentsReplacesAnOlderCopy(t *testing.T) {
 		t.Fatalf("got %q", data)
 	}
 }
+
+func TestADownloadFromBeforeChecksumsIsNeverTakenForAVerifiedOne(t *testing.T) {
+	// Older versions saved no kind. Whatever this install is, it must not match.
+	for _, kind := range []updateapplylogic.Kind{updateapplylogic.KindArchive, updateapplylogic.KindInstaller} {
+		if updateapplylogic.Kind("") == kind {
+			t.Fatalf("an old saved download would be applied unchecked as %q", kind)
+		}
+	}
+}

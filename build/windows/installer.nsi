@@ -46,6 +46,11 @@ Var AddToPath
 ; "1" when RawRequest is already installed, so this run is an update
 Var IsUpdate
 
+; A file that cannot be replaced (another copy of the app still running)
+; stops the install. Without this, a run without windows skips the file and
+; still reports the new version as installed.
+AllowSkipFiles off
+
 ; --------------------------------
 ; Modern UI Configuration
 ; --------------------------------
