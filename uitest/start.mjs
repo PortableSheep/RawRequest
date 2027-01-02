@@ -33,6 +33,9 @@ const env = {
   GOMODCACHE: goEnv('GOMODCACHE'),
   npm_config_cache: process.env.npm_config_cache ?? path.join(process.env.HOME ?? '', '.npm'),
   RAWREQUEST_TEST_DIALOGS: dialogs,
+  // wails.json starts the front end with "ng"; use the project's own copy
+  // rather than expecting one to be installed for the whole machine.
+  PATH: [path.join(repo, 'frontend', 'node_modules', '.bin'), process.env.PATH].join(path.delimiter),
 };
 
 // "wails dev" rewrites this tracked file; it is put back when we stop.
