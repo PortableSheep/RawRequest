@@ -218,6 +218,11 @@ jobs:
 
   build-windows:
     runs-on: windows-latest
+    env:
+      # Signing runs only when these are set; see docs/WINDOWS_SIGNING.md.
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v7
 
@@ -278,6 +283,38 @@ jobs:
           if ($helpText -notmatch "rawrequest mcp") { throw "CLI help missing mcp command" }
           if ($helpText -notmatch "rawrequest service") { throw "CLI help missing service command" }
 
+      - name: Build the updater
+        shell: powershell
+        run: |
+          $env:CGO_ENABLED = "0"
+          go build -o "build/bin/rawrequest-updater.exe" ./cmd/rawrequest-updater
+
+      - name: Sign the app and the updater
+        if: env.AZURE_CLIENT_ID != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\build\bin
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Check the signatures of the app and the updater
+        if: env.AZURE_CLIENT_ID != ''
+        shell: powershell
+        run: |
+          Get-ChildItem "build\bin\*.exe" | ForEach-Object {
+            $sig = Get-AuthenticodeSignature $_.FullName
+            Write-Host "$($_.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne "Valid") { throw "$($_.Name) is not signed correctly: $($sig.StatusMessage)" }
+          }
+
       - name: Create portable ZIP
         shell: powershell
         run: |
@@ -288,8 +325,7 @@ jobs:
           Copy-Item "scripts/setup-cli.bat" "dist/portable/"
           Copy-Item "scripts/install.ps1" "dist/portable/"
           Set-Content -Path "dist/portable/rawrequest-service.cmd" -Value "@echo off`r`n`"%~dp0RawRequest.exe`" service %*"
-          $env:CGO_ENABLED = "0"
-          go build -o "dist/portable/rawrequest-updater.exe" ./cmd/rawrequest-updater
+          Copy-Item "build/bin/rawrequest-updater.exe" "dist/portable/"
           Set-Content -Path "dist/portable/README.txt" -Value "RawRequest - Portable Edition`nVersion: $VERSION`n`nSimply run RawRequest.exe to start the application.`n`nCLI/Service setup:`n  Run setup-cli.bat to add rawrequest to PATH.`n  Or run install.ps1 for automated setup.`n  Then you can run:`n    rawrequest mcp`n    rawrequest service`n    rawrequest run api.http -n login`n`nNote: On first run, Windows SmartScreen may show a warning.`nClick 'More info' then 'Run anyway' to proceed."
           $required = @("RawRequest.exe","setup-cli.bat","install.ps1","rawrequest-service.cmd","rawrequest-updater.exe")
           foreach ($file in $required) {
@@ -311,6 +347,32 @@ jobs:
           Copy-Item "build\bin\RawRequest.exe" "dist\releases\installer-staging\"
           Copy-Item "dist\portable\rawrequest-updater.exe" "dist\releases\installer-staging\"
           & 'C:\Program Files (x86)\NSIS\makensis.exe' /DVERSION=$VERSION /DSTAGING_DIR="$ROOT\dist\releases\installer-staging" /DOUT_DIR="$ROOT\dist\releases" "build\windows\installer.nsi"
+
+      - name: Sign the installer
+        if: env.AZURE_CLIENT_ID != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist\releases
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Check the signatures of the installer
+        if: env.AZURE_CLIENT_ID != ''
+        shell: powershell
+        run: |
+          Get-ChildItem "dist\releases\*.exe" | ForEach-Object {
+            $sig = Get-AuthenticodeSignature $_.FullName
+            Write-Host "$($_.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne "Valid") { throw "$($_.Name) is not signed correctly: $($sig.StatusMessage)" }
+          }
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v7

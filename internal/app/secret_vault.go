@@ -22,6 +22,11 @@ import (
 )
 
 const (
+	// NoKeyringEnv, when set, keeps the vault away from the system keychain.
+	// Tests that run the app with a home folder of their own set it, so they
+	// never read or replace the key of a real install.
+	NoKeyringEnv = "RAWREQUEST_NO_KEYRING"
+
 	keyringServiceName = "rawrequest"
 	keyringVaultUser   = "secrets-vault"
 )
@@ -55,13 +60,18 @@ func NewSecretVault(dir string) (*SecretVault, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &SecretVault{
+	sv := &SecretVault{
 		dir:            dir,
 		keyPath:        filepath.Join(dir, ".vault.key"),
 		dataPath:       filepath.Join(dir, "secrets.vault.json"),
 		keyringService: keyringServiceName,
 		keyringUser:    keyringVaultUser,
-	}, nil
+	}
+	if os.Getenv(NoKeyringEnv) != "" {
+		// The key then lives only in the file next to the vault.
+		sv.keyringService, sv.keyringUser = "", ""
+	}
+	return sv, nil
 }
 
 func (sv *SecretVault) Export() (map[string]map[string]string, error) {

@@ -34,6 +34,14 @@ npm test             # single run (vitest run)
 npm run test:watch   # watch mode (vitest)
 ```
 
+Desktop UI ([Playwright](https://playwright.dev) against the real app; see
+[uitest/README.md](uitest/README.md)):
+```bash
+cd uitest
+npm install && npx playwright install chromium   # once
+npm test
+```
+
 ## Style
 - Go is formatted via `gofmt`.
 - Frontend code should keep unit-testable, deterministic logic in
@@ -67,9 +75,10 @@ After publishing the draft:
   `winget validate --manifest manifests/p/PortableSheep/RawRequest/1.2.3`, and
   open the pull request. The first submission is reviewed by a person; once it
   is accepted, add `winget install PortableSheep.RawRequest` to the README.
-- **Windows signing:** the installer is not signed, so SmartScreen warns on
-  first run and winget's review may ask about it. Signing needs a code-signing
-  certificate added to the workflow's secrets.
+- **Windows signing** is built into the workflow and switches on once the
+  signing secrets exist. [docs/WINDOWS_SIGNING.md](docs/WINDOWS_SIGNING.md)
+  has the steps, and a test for the in-app update on Windows. Until then
+  SmartScreen warns on first run.
 
 The packaging scripts can be run by hand: `scripts/package_linux.sh <version>`
 after a Linux `wails build -tags webkit2_41`, and

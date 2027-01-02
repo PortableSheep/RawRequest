@@ -118,6 +118,9 @@ func (a *App) RevealInFinder(filePath string) error {
 }
 
 func (a *App) OpenFileDialog() ([]string, error) {
+	if t := readTestDialogs(); t != nil && t.OpenFiles != nil {
+		return t.OpenFiles, nil
+	}
 	files, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: "Open HTTP File",
 		Filters: []runtime.FileFilter{
@@ -133,6 +136,9 @@ func (a *App) OpenFileDialog() ([]string, error) {
 
 // OpenImportFilesDialog lets the user pick exports from other API clients.
 func (a *App) OpenImportFilesDialog() ([]string, error) {
+	if t := readTestDialogs(); t != nil && t.ImportFiles != nil {
+		return t.ImportFiles, nil
+	}
 	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: "Import Postman, Insomnia or OpenAPI files",
 		Filters: []runtime.FileFilter{
@@ -143,6 +149,9 @@ func (a *App) OpenImportFilesDialog() ([]string, error) {
 }
 
 func (a *App) OpenImportDirectoryDialog() (string, error) {
+	if t := readTestDialogs(); t != nil && t.ImportDirectory != nil {
+		return *t.ImportDirectory, nil
+	}
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Import Bruno Collection"})
 }
 
@@ -408,6 +417,9 @@ func (a *App) checkWatchedFiles() {
 }
 
 func (a *App) ShowSaveDialog(defaultName string) (string, error) {
+	if t := readTestDialogs(); t != nil && t.Save != nil {
+		return *t.Save, nil
+	}
 	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           "Save HTTP File",
 		DefaultFilename: defaultName,
