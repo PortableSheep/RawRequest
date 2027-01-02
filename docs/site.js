@@ -1,58 +1,90 @@
 // Colours the .http and shell examples, and adds the copy buttons.
 // Everything on the site reads fine without this file.
 (() => {
-  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const span = (cls, text, attrs = '') => `<span class="tok-${cls}"${attrs}>${text}</span>`;
-  const vars = (html) => html.replace(/\{\{[^}]*\}\}/g, (m) => span('var', m));
+  // A line becomes a list of [class, text] pieces; class '' is plain text.
+  // Pieces are added as elements and text nodes, never as HTML.
   const METHODS = 'GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|GRAPHQL|WEBSOCKET|GRPC';
 
+  /** Splits text so that everything `pattern` matches gets the class `cls`. */
+  function mark(text, pattern, cls) {
+    const out = [];
+    let last = 0;
+    for (const m of text.matchAll(pattern)) {
+      if (m.index > last) out.push(['', text.slice(last, m.index)]);
+      out.push([cls, m[0]]);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) out.push(['', text.slice(last)]);
+    return out;
+  }
+  const vars = (text) => mark(text, /\{\{[^}]*\}\}/g, 'var');
+
   function httpLine(raw, state) {
-    const line = esc(raw);
     if (/^###/.test(raw)) {
       state.body = false;
-      return span('sep', line);
+      return [['sep', raw]];
     }
-    if (/^\s*(#|\/\/)/.test(raw) && !/^#\s*@/.test(raw)) return span('comment', line);
+    if (/^\s*(#|\/\/)/.test(raw) && !/^#\s*@/.test(raw)) return [['comment', raw]];
     if (state.script) {
       if (/^\}/.test(raw)) state.script = false;
-      return line.replace(/('[^']*'|"[^"]*")/g, (m) => span('string', m));
+      return mark(raw, /'[^']*'|"[^"]*"/g, 'string');
     }
     if (/^[<>]\s*\{/.test(raw)) {
       state.script = !/\}\s*$/.test(raw);
-      return line;
+      return [['', raw]];
     }
     let m = raw.match(/^(#\s*)?(@[\w.-]+)(.*)$/);
-    if (m && !state.body) return esc(m[1] || '') + span('directive', esc(m[2])) + vars(esc(m[3]));
+    if (m && !state.body) return [['', m[1] || ''], ['directive', m[2]], ...vars(m[3])];
     m = raw.match(new RegExp(`^(${METHODS})(\\s+)(.*)$`));
     if (m) {
       state.body = false;
       state.headers = true;
-      return span('method', m[1], ` data-m="${m[1]}"`) + m[2] + vars(esc(m[3]));
+      return [['method', m[1]], ['', m[2]], ...vars(m[3])];
     }
     if (raw.trim() === '') {
       if (state.headers) {
         state.headers = false;
         state.body = true;
       }
-      return line;
+      return [['', raw]];
     }
-    m = raw.match(/^([\w-]+):(\s.*)?$/);
-    if (m && state.headers) return span('header', esc(m[1]) + ':') + vars(esc(m[2] || ''));
-    if (state.body) return vars(line.replace(/(&quot;|")([^"]*)\1(?=\s*:)/g, (s) => span('directive', s)));
-    return vars(line);
+    m = raw.match(/^([\w-]+:)(\s.*)?$/);
+    if (m && state.headers) return [['header', m[1]], ...vars(m[2] || '')];
+    if (state.body) {
+      // JSON keys stand out; placeholders inside the rest are still marked.
+      return mark(raw, /"[^"]*"(?=\s*:)/g, 'directive').flatMap(([cls, text]) => (cls ? [[cls, text]] : vars(text)));
+    }
+    return vars(raw);
   }
 
   function shellLine(raw) {
-    if (/^\s*#/.test(raw)) return span('comment', esc(raw));
-    return esc(raw).replace(/^(\$ )/, (p) => span('prompt', p));
+    if (/^\s*#/.test(raw)) return [['comment', raw]];
+    return raw.startsWith('$ ') ? [['prompt', '$ '], ['', raw.slice(2)]] : [['', raw]];
   }
 
   for (const code of document.querySelectorAll('pre > code[class*="language-"]')) {
     const lang = code.className.match(/language-(\w+)/)[1];
-    const text = code.textContent.replace(/\n$/, '');
     const state = { body: false, headers: false, script: false };
     const paint = lang === 'http' ? (l) => httpLine(l, state) : lang === 'sh' ? shellLine : null;
-    if (paint) code.innerHTML = text.split('\n').map(paint).join('\n');
+    if (!paint) continue;
+    const lines = code.textContent.replace(/\n$/, '').split('\n');
+    const painted = document.createDocumentFragment();
+    lines.forEach((line, n) => {
+      for (const [cls, text] of paint(line)) {
+        if (!text) continue;
+        if (!cls) {
+          painted.append(text);
+          continue;
+        }
+        const piece = document.createElement('span');
+        piece.className = `tok-${cls}`;
+        if (cls === 'method') piece.dataset.m = text;
+        piece.textContent = text;
+        painted.append(piece);
+      }
+      if (n < lines.length - 1) painted.append('\n');
+    });
+    code.replaceChildren(painted);
   }
 
   // Light / dark switch. With no saved choice the page follows the system.
