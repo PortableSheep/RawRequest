@@ -1,6 +1,9 @@
 package updateapplylogic
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestArchiveSuffixFromURL(t *testing.T) {
 	cases := []struct {
@@ -25,7 +28,7 @@ func TestDetermineInstallPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected nil error, got %v", err)
 	}
-	if got != "/Applications/RawRequest.app" {
+	if filepath.ToSlash(got) != "/Applications/RawRequest.app" {
 		t.Fatalf("expected app bundle path, got %q", got)
 	}
 
@@ -38,7 +41,7 @@ func TestDetermineInstallPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected nil error")
 	}
-	if got != "C:/Apps/RawRequest" {
+	if filepath.ToSlash(got) != "C:/Apps/RawRequest" {
 		t.Fatalf("expected install dir, got %q", got)
 	}
 }
@@ -48,7 +51,7 @@ func TestDetermineUpdaterPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected nil error")
 	}
-	if got != "/Applications/RawRequest.app/Contents/MacOS/rawrequest-updater" {
+	if filepath.ToSlash(got) != "/Applications/RawRequest.app/Contents/MacOS/rawrequest-updater" {
 		t.Fatalf("unexpected path: %q", got)
 	}
 
@@ -56,7 +59,7 @@ func TestDetermineUpdaterPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected nil error")
 	}
-	if got != "C:/Apps/RawRequest/rawrequest-updater.exe" {
+	if filepath.ToSlash(got) != "C:/Apps/RawRequest/rawrequest-updater.exe" {
 		t.Fatalf("unexpected path: %q", got)
 	}
 }
