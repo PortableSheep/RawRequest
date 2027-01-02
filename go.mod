@@ -10,7 +10,7 @@ require (
 	github.com/golang/protobuf v1.5.4
 	github.com/jhump/protoreflect v1.19.0
 	github.com/mark3labs/mcp-go v1.10.0
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/wailsapp/wails/v2 v2.17.8
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/crypto v0.62.0
