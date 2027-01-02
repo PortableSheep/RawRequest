@@ -10,14 +10,23 @@ updates:
       - "dependencies"
       - "backend"
   # npm / TypeScript / JavaScript
+  # The package.json files live in these folders, not at the root.
   - package-ecosystem: "npm"
-    directory: "/"
+    directories:
+      - "/frontend"
+      - "/editors/vscode"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
       - "frontend"
+    # One pull request for minor and patch updates instead of one per package.
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
   # GitHub Actions (keeps action versions up-to-date)
   - package-ecosystem: "github-actions"
     directory: "/"
