@@ -95,14 +95,19 @@ SmartScreen warning; it fades as the certificate gains reputation.
 
 ## Part 3: Check that the in-app update works on Windows
 
-**Which installs can update themselves.** The updater replaces the files in
-the folder `RawRequest.exe` runs from, without asking for administrator
-rights. So:
+**How each kind of install updates.** Every download is first compared with
+the checksum the release publishes in `SHA256SUMS.txt`; a file that does not
+match is deleted and the update stops.
 
-| Installed with | In-app update |
+| Installed with | What the in-app update does |
 | :--- | :--- |
-| `install.ps1`, Scoop, or the portable zip unpacked somewhere you own | Works |
-| The setup program (`...-windows-setup.exe`, into Program Files) | Does not: the app says "Install location not writable". Run the new setup program instead. |
+| `install.ps1`, Scoop, or the portable zip unpacked somewhere you own | Replaces the files in the folder `RawRequest.exe` runs from. No administrator rights needed. |
+| The setup program (`...-windows-setup.exe`, into Program Files) | Downloads the new setup program and runs it without windows. Windows asks for permission once ("Do you want to allow this app to make changes?"). Your PATH choice and a removed desktop shortcut are left as they were. |
+
+The setup-program path is tested automatically on a Windows machine by the
+"Windows update" workflow (`scripts/test-windows-installer-update.ps1`), with
+a stand-in for the app. What that cannot show is the permission prompt
+itself, so do the check below once with a real release.
 
 To test it you need two published releases, an older one to start from and
 a newer one to update to. Drafts and pre-releases are not offered as updates.
@@ -127,6 +132,11 @@ If it goes wrong, these say why:
 
 Things worth trying once, because they are how it fails for real users:
 
+- Repeat steps 2 to 5 with an install made by the **older** setup program.
+  Expect one Windows permission prompt after step 4; with a signed release
+  it names you as the verified publisher. Then check **Settings → Apps**
+  shows the new version. Answer **No** to the prompt once as well: the old
+  version should simply open again.
 - Start the update while a second RawRequest window is open.
 - Unpack into a path with a space in it (`C:\Users\you\My Tools\RawRequest`).
 - With a signed release: confirm the updated `RawRequest.exe` is still signed

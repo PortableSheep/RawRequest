@@ -25,6 +25,7 @@ type options struct {
 	installPath     string
 	artifactURL     string
 	artifactPath    string
+	installerPath   string
 	expectedSHA     string
 	relaunch        bool
 	waitTimeout     time.Duration
@@ -39,16 +40,19 @@ func main() {
 	flag.StringVar(&opts.installPath, "install-path", "", "Install path to update (macOS: /path/RawRequest.app, Windows: install directory)")
 	flag.StringVar(&opts.artifactURL, "artifact-url", "", "URL to the release artifact (macOS: .tar.gz containing RawRequest.app, Windows: .zip)")
 	flag.StringVar(&opts.artifactPath, "artifact-path", "", "Path to a local release artifact (skips download).")
-	flag.StringVar(&opts.expectedSHA, "sha256", "", "Expected SHA-256 of the downloaded artifact (hex). Optional in MVP")
+	flag.StringVar(&opts.installerPath, "installer-path", "", "Path to a downloaded Windows setup program to run instead of replacing files (needs --sha256).")
+	flag.StringVar(&opts.expectedSHA, "sha256", "", "Expected SHA-256 of the artifact or setup program (hex)")
 	flag.BoolVar(&opts.relaunch, "relaunch", true, "Relaunch after successful update")
 	flag.DurationVar(&opts.waitTimeout, "wait-timeout", 2*time.Minute, "Max time to wait for the main app to exit")
 	flag.DurationVar(&opts.downloadTimeout, "download-timeout", 2*time.Minute, "Download timeout")
 	flag.Parse()
 
 	if err := updaterlogic.ValidateOptions(updaterlogic.Options{
-		InstallPath:  opts.installPath,
-		ArtifactURL:  opts.artifactURL,
-		ArtifactPath: opts.artifactPath,
+		InstallPath:   opts.installPath,
+		ArtifactURL:   opts.artifactURL,
+		ArtifactPath:  opts.artifactPath,
+		InstallerPath: opts.installerPath,
+		ExpectedSHA:   opts.expectedSHA,
 	}); err != nil {
 		die(err.Error())
 	}
@@ -56,6 +60,16 @@ func main() {
 	installPath, err := filepath.Abs(opts.installPath)
 	if err != nil {
 		dief("failed to resolve install path: %v", err)
+	}
+
+	if opts.installerPath != "" {
+		os.Exit(runInstallerUpdate(opts, installPath, installerSteps{
+			lock:      lockVerified,
+			waitExit:  waitForPIDExit,
+			install:   runInstallerElevated,
+			relaunch:  relaunch,
+			clearPrep: clearPreparedUpdateStateBestEffort,
+		}))
 	}
 
 	parentDir := installParentDir(installPath)
@@ -108,7 +122,7 @@ func main() {
 			dief("sha256 verification failed: %v", err)
 		}
 	} else {
-		fmt.Printf("Warning: no sha256 provided; skipping integrity verification (MVP).\n")
+		fmt.Printf("Warning: no sha256 provided; skipping integrity verification.\n")
 	}
 
 	fmt.Printf("Extracting to staging...\n")

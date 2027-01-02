@@ -94,3 +94,33 @@ func TestArtifactFormatsForLabel(t *testing.T) {
 	}
 
 }
+
+func TestInstallerOptions(t *testing.T) {
+	ok := Options{InstallPath: `C:\Program Files\RawRequest`, InstallerPath: "setup.exe", ExpectedSHA: "abc"}
+	if err := ValidateOptions(ok); err != nil {
+		t.Fatal(err)
+	}
+	noSum := ok
+	noSum.ExpectedSHA = " "
+	if err := ValidateOptions(noSum); err == nil {
+		t.Fatal("a setup program must not be run without a checksum to hold it to")
+	}
+	both := ok
+	both.ArtifactPath = "x.zip"
+	if err := ValidateOptions(both); err == nil {
+		t.Fatal("an installer and an archive together should be refused")
+	}
+}
+
+func TestInstallerParameters(t *testing.T) {
+	for in, want := range map[string]string{
+		`C:\Program Files\RawRequest`:  `/S /D=C:\Program Files\RawRequest`,
+		`C:\Program Files\RawRequest\`: `/S /D=C:\Program Files\RawRequest`,
+		` D:\Apps\RR `:                 `/S /D=D:\Apps\RR`,
+		"":                             "/S",
+	} {
+		if got := InstallerParameters(in); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+}

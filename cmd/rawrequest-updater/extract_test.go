@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -60,6 +61,9 @@ func createTarGzWithSymlink(t *testing.T, dest string) {
 }
 
 func TestExtractTarGz_PreservesRelativeSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the .tar.gz update is the macOS one; Windows needs special rights to create links")
+	}
 	tmp := t.TempDir()
 	archive := filepath.Join(tmp, "test.tar.gz")
 	createTarGzWithSymlink(t, archive)

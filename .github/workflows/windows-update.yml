@@ -1,0 +1,40 @@
+name: Windows update
+
+# The in-app update of an install made by the setup program needs Windows,
+# Program Files and administrator rights, so it is tested here on a real
+# Windows machine rather than on a developer's.
+on:
+  pull_request:
+    paths:
+      - "cmd/rawrequest-updater/**"
+      - "build/windows/**"
+      - "internal/updateapplylogic/**"
+      - "internal/app/update*"
+      - "e2e/cmd/stubapp/**"
+      - "scripts/test-windows-installer-update.ps1"
+      - ".github/workflows/windows-update.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer-update:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+
+      - name: Unit tests of the update code, on Windows
+        run: go test ./cmd/rawrequest-updater/... ./internal/updateapplylogic/...
+
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Install an old version, then update it
+        shell: pwsh
+        run: ./scripts/test-windows-installer-update.ps1

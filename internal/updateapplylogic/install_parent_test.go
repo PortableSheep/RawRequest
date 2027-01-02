@@ -1,6 +1,9 @@
 package updateapplylogic
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestInstallParentDir(t *testing.T) {
 	tests := []struct {
@@ -23,7 +26,7 @@ func TestInstallParentDir(t *testing.T) {
 				if err != nil {
 					t.Fatalf("expected no error, got %v", err)
 				}
-				if got != tt.want {
+				if filepath.ToSlash(got) != tt.want { // the separator is the machine's own
 					t.Fatalf("InstallParentDir(%q)=%q want %q", tt.path, got, tt.want)
 				}
 				return
