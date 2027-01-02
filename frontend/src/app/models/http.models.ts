@@ -73,6 +73,10 @@ export interface ResponsePreview {
   redirects?: RedirectHop[];
   /** Not sent, because a request it depends on failed. */
   skipped?: boolean;
+  /** An @expect on the status passed, so a 4xx or 5xx here is what the file asked for. */
+  statusExpected?: boolean;
+  /** The other file this step ran from, when it is an @depends on another file. */
+  source?: string;
   cancelled?: boolean;
 }
 
@@ -250,6 +254,10 @@ export interface ResponseData {
   redirects?: RedirectHop[];
   /** Not sent, because a request it depends on failed. */
   skipped?: boolean;
+  /** An @expect on the status passed, so a 4xx or 5xx here is what the file asked for. */
+  statusExpected?: boolean;
+  /** The other file this step ran from, when it is an @depends on another file. */
+  source?: string;
   cancelled?: boolean;
   /** From a run with a @no-history request: show it, but never write it to disk. */
   noHistory?: boolean;

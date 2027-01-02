@@ -32,3 +32,12 @@ X-From-Post: {{fromPost}}
     pm.expect(pm.response.code).to.equal(200);
   });
 }
+
+### sendRequest can use an earlier response, as the request itself can
+@depends scripted
+GET {{baseUrl}}/echo
+
+> {
+  const again = sendRequest('{{baseUrl}}{{scripted.response.body.path}}');
+  assert(again.json.path === '/echo', 'sendRequest resolved a value from an earlier response');
+}

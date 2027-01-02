@@ -54,10 +54,12 @@ export class SharedEnvService {
     let shared: SharedEnv | undefined;
     try {
       const found = await this.bridge.getWorkspaceEnv(path, root);
-      if (found && found.files?.length) {
+      // Kept even without environment files: the root is what stops a run from
+      // reading environment files above the folder that is open.
+      if (found && (found.files?.length || root)) {
         shared = {
           root,
-          files: found.files,
+          files: found.files ?? [],
           problems: found.problems ?? [],
           environments: found.environments ?? {},
           variables: found.variables ?? {},
@@ -71,6 +73,11 @@ export class SharedEnvService {
     if (index < 0) return;
     const current = this.ws.files()[index];
     const next = withSharedEnv(current, shared);
-    if (next !== current) this.ws.replaceFileAtIndex(index, next);
+    if (next === current) return;
+    this.ws.replaceFileAtIndex(index, next);
+    // The selector and the editor read currentEnv, the run reads selectedEnv.
+    if (index === this.ws.currentFileIndex() && (next.selectedEnv ?? '') !== this.ws.currentEnv()) {
+      this.ws.currentEnv.set(next.selectedEnv ?? '');
+    }
   }
 }

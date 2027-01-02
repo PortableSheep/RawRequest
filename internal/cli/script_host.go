@@ -31,7 +31,7 @@ func (r *Runner) readModule(path string) (string, error) {
 // sendFromScript performs a request for a script's sendRequest(). It shares
 // the run's cookies, destination checks and default timeout, and resolves
 // {{placeholders}} like a request in the file.
-func (r *Runner) sendFromScript(request map[string]interface{}) (map[string]interface{}, error) {
+func (r *Runner) sendFromScript(request map[string]interface{}, responses map[string]map[string]interface{}) (map[string]interface{}, error) {
 	text := func(key string) string {
 		s, _ := request[key].(string)
 		return s
@@ -71,7 +71,8 @@ func (r *Runner) sendFromScript(request map[string]interface{}) (map[string]inte
 		req.Headers = map[string]string{}
 	}
 
-	in := r.resolveRequest(req, r.resolveVariables)
+	// Earlier responses are available, as they are to the request itself.
+	in := r.resolveRequest(req, func(s string) string { return r.resolve(s, responses) })
 	in.OnStream, in.Outgoing, in.ReadBody = nil, nil, nil
 	if err := checkResolved(in); err != nil {
 		return nil, err

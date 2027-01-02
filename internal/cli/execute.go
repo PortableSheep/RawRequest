@@ -243,7 +243,9 @@ func (r *Runner) runScript(raw string, ctx *sr.ExecutionContext, stage string, l
 		SetVar:            r.setFromScript,
 		AppendLog:         log,
 		ReadModule:        r.readModule,
-		Send:              r.sendFromScript,
+		Send: func(request map[string]interface{}) (map[string]interface{}, error) {
+			return r.sendFromScript(request, ctx.ResponseStore)
+		},
 	})
 }
 

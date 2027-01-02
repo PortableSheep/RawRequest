@@ -26,7 +26,9 @@ func RunSelected(parsed *ParsedHttpFile, runner *Runner, names []string) ([]Resp
 }
 
 // RunRequests runs the requests at the seed indices with their dependencies.
-// onStep, when set, receives each result as it completes.
+// onStep, when set, receives each result as it completes. A request that ran
+// because of an @depends on another file arrives with index -1 and its
+// Source set.
 func RunRequests(requests []Request, runner *Runner, seeds []int, onStep func(index int, result ResponseResult)) ([]ResponseResult, error) {
 	if len(seeds) == 0 {
 		return nil, nil
@@ -51,6 +53,11 @@ func RunRequests(requests []Request, runner *Runner, seeds []int, onStep func(in
 			var imported []ResponseResult
 			imported, reason = runner.runExternalDependencies(refs, idx, responses)
 			results = append(results, imported...)
+			if onStep != nil {
+				for _, step := range imported {
+					onStep(-1, step) // not one of this file's requests
+				}
+			}
 		}
 		if reason != "" {
 			result = ResponseResult{RequestName: req.Name, Method: req.Method, URL: req.URL, Headers: map[string]string{}, Error: "Skipped: " + reason, Skipped: true}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -121,6 +122,13 @@ func (r *Runner) lookupExternalSecret(ref string) (string, bool) {
 			opts.Providers = []string{"env", "file"}
 		}
 		r.secretStore = secretproviders.New(opts)
+	}
+	// A relative file:// path belongs to the request file in use right now,
+	// which changes while a dependency in another folder runs. Making it
+	// absolute here also keeps the resolver's cache from mixing folders.
+	if rest, ok := strings.CutPrefix(ref, "file://"); ok && rest != "" && rest != "~" &&
+		!strings.HasPrefix(rest, "~/") && !filepath.IsAbs(rest) {
+		ref = "file://" + filepath.Join(absClean(r.baseDir), rest)
 	}
 	value, err := r.secretStore.Resolve(r.ctx, ref)
 	if err != nil {

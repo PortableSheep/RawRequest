@@ -56,7 +56,10 @@ func installModules(vm *goja.Runtime, deps Dependencies) {
 			_ = module.Set("exports", exports)
 			var result goja.Value = exports
 			if strings.HasSuffix(file, ".json") {
-				parsed, err := vm.RunString("(" + source + ")")
+				// Parsed as data, never run: JSON.parse rejects what is not JSON
+				// and keeps a "__proto__" key as an ordinary property.
+				parse, _ := goja.AssertFunction(vm.Get("JSON").ToObject(vm).Get("parse"))
+				parsed, err := parse(goja.Undefined(), vm.ToValue(strings.TrimPrefix(source, "\ufeff")))
 				if err != nil {
 					panic(vm.NewGoError(fmt.Errorf("require(%q): not valid JSON", name)))
 				}

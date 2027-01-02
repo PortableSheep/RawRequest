@@ -223,7 +223,7 @@ place instead of repeating `@env` lines:
 | File | What it holds | Commit it? |
 | :--- | :--- | :--- |
 | `http-client.env.json` | `{ "dev": { "baseUrl": "…" }, "$shared": { … } }` (the JetBrains format) | Yes |
-| `http-client.private.env.json` | Same shape, for tokens and passwords. Values are masked in the app and removed from output | No |
+| `http-client.private.env.json` | Same shape, for tokens and passwords. Values are masked in the app and removed from printed output and reports (`-o body` prints the response untouched) | No |
 | `_env.http` | `@name = value` and `@env.dev.name = value` lines shared by the folder | Yes |
 | `.env`, `.env.local` | `NAME=value` lines | No |
 

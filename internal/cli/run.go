@@ -178,13 +178,13 @@ func runFile(opts *Options, version, file string, row map[string]string, single 
 	if err != nil {
 		run.Error = err.Error()
 	}
-	if opts.ReportHTML != "" || opts.ReportJUnit != "" {
-		run.redact(runner)
-	}
+	run.redact(runner)
 	return run, len(results) > 0 || run.Error != "", nil
 }
 
-// redact prepares results for a report, which is likely to be shared.
+// redact prepares the copy of each result that is printed and written to
+// reports. Terminal output ends up in CI logs, so it is treated like a
+// report. The raw results stay for chaining, @save and -o body.
 func (f *fileRun) redact(runner *Runner) {
 	f.Error = runner.Redact(f.Error)
 	for i, result := range f.Results {
@@ -324,6 +324,7 @@ func outputRun(run fileRun, format OutputFormat) {
 		fmt.Printf("  FAIL %s\n", run.Error)
 	}
 	for _, r := range run.Results {
+		r = r.forReport()
 		mark := "PASS"
 		if r.Skipped {
 			mark = "SKIP"

@@ -314,3 +314,50 @@ func TestConfinedRunnerRefusesSecretStores(t *testing.T) {
 		t.Errorf("providers = %v, want no filter", allowed.secretStore.Providers)
 	}
 }
+
+// A relative file:// secret belongs to the folder of the request file in use,
+// which changes while a dependency from another folder runs.
+func TestFileSecretsFollowTheRequestFolder(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"a/token.txt": "token-of-folder-a", "b/token.txt": "token-of-folder-b"})
+	runner := NewRunner(&Options{File: filepath.Join(root, "a", "x.http")}, "test")
+	if got := runner.ResolveForTest("{{secret:file://token.txt}}"); got != "token-of-folder-a" {
+		t.Fatalf("got %q", got)
+	}
+	runner.baseDir = filepath.Join(root, "b")
+	if got := runner.ResolveForTest("{{secret:file://token.txt}}"); got != "token-of-folder-b" {
+		t.Errorf("the second folder got the first folder's secret: %q", got)
+	}
+}
+
+// The desktop app builds what it shows from the step callback alone.
+func TestStepsFromAnotherFileReachTheCallback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"token":"abc"}`))
+	}))
+	defer server.Close()
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"auth/login.http": "# @name login\nGET " + server.URL + "/login\n",
+		"api/me.http":     "@name me\n@depends ../auth/login.http#login\nGET " + server.URL + "/me\n",
+	})
+	file := filepath.Join(root, "api", "me.http")
+	content, _ := os.ReadFile(file)
+	parsed := ParseHttpFile(string(content))
+	runner := NewRunner(&Options{File: file}, "test")
+	runner.LoadFile(parsed)
+	type step struct {
+		index        int
+		name, source string
+	}
+	var seen []step
+	if _, err := RunRequests(parsed.Requests, runner, []int{0}, func(i int, r ResponseResult) {
+		seen = append(seen, step{i, r.RequestName, r.Source})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []step{{-1, "login", "../auth/login.http"}, {0, "me", ""}}
+	if len(seen) != 2 || seen[0] != want[0] || seen[1] != want[1] {
+		t.Errorf("steps = %+v, want %+v", seen, want)
+	}
+}

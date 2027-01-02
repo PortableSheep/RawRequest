@@ -94,3 +94,32 @@ func TestScriptsCanSendTheirOwnRequests(t *testing.T) {
 		t.Errorf("the run's cookie jar should be shared: %q", seen[2])
 	}
 }
+
+// A .json module is data. It must be parsed, not run as JavaScript.
+func TestRequireParsesJSONAsData(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("X-Result")
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"proto.json":  `{"__proto__": {"polluted": true}, "ok": 1}`,
+		"sloppy.json": `{ok: 1,}`,
+		"code.json":   `(function(){ globalThis.ran = true; return {} })()`,
+	})
+	script := `
+  const p = require('./proto.json');
+  let sloppy = 'accepted', code = 'accepted';
+  try { require('./sloppy.json'); } catch (e) { sloppy = 'refused'; }
+  try { require('./code.json'); } catch (e) { code = 'refused'; }
+  setHeader('X-Result', [Object.keys(p).sort().join('+'), String(p.polluted), sloppy, code, String(globalThis.ran)].join(','));
+`
+	results, _ := runText(t, "GET "+server.URL+"\n\n< {"+script+"}\n", &Options{File: filepath.Join(dir, "a.http")})
+	if results[0].Error != "" {
+		t.Fatal(results[0].Error)
+	}
+	if got != "__proto__+ok,undefined,refused,refused,undefined" {
+		t.Errorf("got %q", got)
+	}
+}

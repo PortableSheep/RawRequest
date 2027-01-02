@@ -107,9 +107,13 @@ func (r *Runner) runExternal(path, name, label string) (results []ResponseResult
 	if len(results) == 0 {
 		return results, nil, "it did not run"
 	}
+	source, _, _ := strings.Cut(label, "#")
 	for i := range results {
 		if results[i].RequestName == "" {
 			results[i].RequestName = label
+		}
+		if results[i].Source == "" { // a deeper dependency keeps its own
+			results[i].Source = strings.TrimSpace(source)
 		}
 	}
 	last := results[len(results)-1]

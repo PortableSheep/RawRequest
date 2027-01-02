@@ -158,6 +158,12 @@ func TestPassingScenarios(t *testing.T) {
 			if strings.Contains(got.stdout, "FAIL") {
 				t.Errorf("a check failed although the exit code was 0:\n%s", got.stdout)
 			}
+			// The server echoes the private token back; what is printed ends
+			// up in CI logs, so it must not be there in any format but -o body.
+			asJSON := rr(t, dir, "run", rel, "-e", "test", "-V", "cliVar=from -V", "-o", "json")
+			if all := got.all() + asJSON.all(); strings.Contains(all, "private-token-123456") {
+				t.Errorf("a value from http-client.private.env.json was printed")
+			}
 		})
 	}
 }
@@ -200,6 +206,15 @@ func TestWholeFolderWithReports(t *testing.T) {
 		if strings.Contains(string(data), "private-token-123456") {
 			t.Errorf("%s contains a value from http-client.private.env.json", name)
 		}
+	}
+	// auth-schemes.http expects a 401 and says so; the report must agree with
+	// the exit code.
+	if junit, _ := os.ReadFile(filepath.Join(dir, "out", "junit.xml")); strings.Contains(string(junit), "<failure") || strings.Contains(string(junit), "<error") {
+		t.Errorf("the run passed but the JUnit report has failures:\n%s", junit)
+	}
+	// -o body is for piping and stays exactly what the server sent.
+	if raw := rr(t, dir, "run", "pass/variables.http", "-e", "test", "-V", "cliVar=x", "-o", "body"); !strings.Contains(raw.stdout, "private-token-123456") {
+		t.Errorf("-o body should be the untouched response:\n%s", raw.stdout)
 	}
 	if saved, err := os.ReadFile(filepath.Join(dir, "pass", "out", "pet.json")); err != nil || !strings.Contains(string(saved), "Rex") {
 		t.Errorf("@save did not write the response: %v %q", err, saved)

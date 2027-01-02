@@ -15,6 +15,10 @@ export interface RunStep {
   error?: string;
   cancelled?: boolean;
   skipped?: boolean;
+  statusExpected?: boolean;
+  requestName?: string;
+  /** Set on a step that ran from another file; its index is then -1. */
+  source?: string;
   warnings?: string[];
   redirects?: RedirectHop[];
   request?: RequestPreview;
@@ -50,6 +54,8 @@ export function toResponseData(step: RunStep): ResponseData {
   }
   if (step.error) response.error = step.error;
   if (step.skipped) response.skipped = true;
+  if (step.statusExpected) response.statusExpected = true;
+  if (step.source) response.source = step.source;
   if (step.cancelled) response.cancelled = true;
   if (step.warnings?.length) response.warnings = step.warnings;
   if (step.redirects?.length) response.redirects = step.redirects;
@@ -67,6 +73,7 @@ function failureLabel(step: RunStep): string {
 
 export function isSuccessful(response: ResponseData | undefined | null): boolean {
   // 101 is how a WebSocket that connected reports its status.
-  return !!response && !response.error && (response.status === 101 || (response.status >= 200 && response.status < 400))
+  return !!response && !response.error
+    && (response.status === 101 || (response.status >= 200 && response.status < 400) || (response.status >= 400 && !!response.statusExpected))
     && !(response.assertions ?? []).some((a) => !a.passed);
 }

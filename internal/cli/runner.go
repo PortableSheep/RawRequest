@@ -110,6 +110,9 @@ type ResponseResult struct {
 	Error        string            `json:"error,omitempty"`
 	Cancelled    bool              `json:"cancelled,omitempty"`
 	Skipped      bool              `json:"skipped,omitempty"`
+	// Source is the other file this step came from, as @depends wrote it
+	// ("../auth/login.http"). Empty for the file being run.
+	Source string `json:"source,omitempty"`
 	// StatusExpected is set when an @expect on the status passed: the file
 	// asked for this status, so a 4xx or 5xx is then not a failure.
 	StatusExpected bool                 `json:"statusExpected,omitempty"`
@@ -339,6 +342,15 @@ func (r *Runner) SetTransport(in engine.Input) { r.transport = in }
 // execution/ordering source, so callers of either surface see the same
 // shape rule.
 func outputResults(results []ResponseResult, format OutputFormat) {
+	if format != OutputBody {
+		// Everything but the bare body (which is for piping into other tools)
+		// shows the copy with secrets and private values removed.
+		shown := make([]ResponseResult, len(results))
+		for i, r := range results {
+			shown[i] = r.forReport()
+		}
+		results = shown
+	}
 	switch format {
 	case OutputQuiet:
 		// No output
