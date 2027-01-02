@@ -141,6 +141,23 @@ describe('editor.lint.logic', () => {
     expect(diags[0].message).toContain('Unknown variable "unknown"');
   });
 
+  it('collectUnknownVariableDiagnosticsForLine accepts a response of a named request', () => {
+    const diags = collectUnknownVariableDiagnosticsForLine({
+      text: 'Authorization: Bearer {{login.response.body.token}} {{request1.response.status}} {{get-user.v2.response.headers.etag}} {{login.nothing}}',
+      lineFrom: 0,
+      envName: 'default',
+      vars: {},
+      envs: {},
+      currentEnvVars: {},
+      secretKeys: new Set(),
+      requestIndexForPlaceholderLine: 0,
+      chainVarsCache: []
+    });
+
+    expect(diags).toHaveLength(1);
+    expect(diags[0].message).toContain('Unknown variable "login.nothing"');
+  });
+
   it('collectUnknownVariableDiagnosticsForLine skips external secret URIs', () => {
     const diags = collectUnknownVariableDiagnosticsForLine({
       text: 'GET https://x {{secret:op://team/api/token}} {{unknown}}',

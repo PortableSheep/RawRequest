@@ -1,953 +1,444 @@
 <!doctype html>
 <html lang="en">
-    <head>
-        <meta charset="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta
-            name="description"
-            content="RawRequest — A premium, code-first HTTP client platform. Write requests in .http files. Run them from a beautiful desktop GUI, terminal CLI, or AI assistants via MCP stdio."
-        />
-        <meta
-            name="keywords"
-            content="HTTP client, REST client, API testing, .http files, Wails, Angular, SQLite, Mock Server, MCP server, Postman alternative, open source"
-        />
-        <meta name="author" content="RawRequest" />
-        <meta name="theme-color" content="#6366f1" />
-        <title>RawRequest — Code-First HTTP Client Platform</title>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RawRequest: an HTTP client for .http files</title>
+    <meta
+      name="description"
+      content="RawRequest runs the .http files in your repository from a desktop app, the command line, CI and your AI assistant. Free and open source, no account."
+    />
+    <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1014" media="(prefers-color-scheme: dark)" />
 
-        <!-- Open Graph -->
-        <meta property="og:type" content="website" />
-        <meta
-            property="og:title"
-            content="RawRequest — Code-First HTTP Client Platform"
-        />
-        <meta
-            property="og:description"
-            content="Write HTTP requests in .http files. Run from a beautiful desktop GUI, high-concurrency CLI benchmarks, or AI-powered stdio MCP servers."
-        />
-        <meta property="og:url" content="https://rawrequest.com" />
-        <meta property="og:site_name" content="RawRequest" />
-        <meta
-            property="og:image"
-            content="https://rawrequest.com/og-image.png"
-        />
-        <meta property="og:image:width" content="1200" />
-        <meta property="og:image:height" content="630" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="RawRequest: an HTTP client for .http files" />
+    <meta
+      property="og:description"
+      content="Your API requests are text files in your repository. Run them from a desktop app, the command line, CI and your AI assistant."
+    />
+    <meta property="og:url" content="https://rawrequest.com" />
+    <meta property="og:site_name" content="RawRequest" />
+    <meta property="og:image" content="https://rawrequest.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
 
-        <!-- Twitter Card -->
-        <meta name="twitter:card" content="summary_large_image" />
-        <meta
-            name="twitter:title"
-            content="RawRequest — Code-First HTTP Client Platform"
-        />
-        <meta
-            name="twitter:description"
-            content="Write HTTP requests in .http files. Run from GUI, terminal, or AI."
-        />
-        <meta
-            name="twitter:image"
-            content="https://rawrequest.com/og-image.png"
-        />
+    <link rel="canonical" href="https://rawrequest.com" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <script>
+      // Apply a saved theme choice before the page paints.
+      try {
+        const t = localStorage.getItem('theme');
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      } catch {}
+    </script>
+    <link rel="stylesheet" href="styles.css" />
 
-        <!-- Canonical URL & Favicon -->
-        <link rel="canonical" href="https://rawrequest.com" />
-        <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "RawRequest",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS, Windows, Linux",
+        "description": "An HTTP client for .http files: desktop app, command line and MCP server.",
+        "url": "https://rawrequest.com",
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
+  </head>
 
-        <!-- Structured Data -->
-        <script type="application/ld+json">
-            {
-                "@context": "https://schema.org",
-                "@type": "SoftwareApplication",
-                "name": "RawRequest",
-                "applicationCategory": "DeveloperApplication",
-                "operatingSystem": "macOS, Windows, Linux",
-                "description": "Code-first HTTP client platform for developers. Write requests in .http files, execute via GUI, terminal CLI, or MCP stdio AI bridge.",
-                "url": "https://rawrequest.com",
-                "offers": {
-                    "@type": "Offer",
-                    "price": "0",
-                    "priceCurrency": "USD"
-                }
-            }
-        </script>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
 
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-        <link
-            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
-            rel="stylesheet"
-        />
-        <link rel="stylesheet" href="styles.css" />
-    </head>
-    <body>
-        <div class="page">
-            <header class="nav" id="navbar">
-                <div class="logo">
-                    <img
-                        class="logo-mark"
-                        src="favicon.svg"
-                        alt=""
-                        width="28"
-                        height="28"
-                    />
-                    <span class="logo-text">RawRequest</span>
-                </div>
-                <nav class="nav-links">
-                    <a href="#modes">Modes</a>
-                    <a href="#mocking">Mock Server</a>
-                    <a href="#benchmarks">Benchmarking</a>
-                    <a href="#mcp">MCP Server</a>
-                    <a href="#install">Install</a>
-                    <a href="reference.html">Docs</a>
-                </nav>
-                <div class="nav-actions">
-                    <a
-                        class="btn ghost btn-sm"
-                        href="https://github.com/portablesheep/RawRequest"
-                        target="_blank"
-                        rel="noreferrer"
-                    >
-                        <svg
-                            class="icon"
-                            viewBox="0 0 16 16"
-                            width="16"
-                            height="16"
-                        >
-                            <path
-                                fill="currentColor"
-                                fill-rule="evenodd"
-                                d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
-                            ></path>
-                        </svg>
-                        GitHub
-                    </a>
-                    <a
-                        class="btn primary btn-sm"
-                        href="https://github.com/portablesheep/RawRequest/releases"
-                        target="_blank"
-                        rel="noreferrer"
-                        >Download</a
-                    >
-                </div>
-                <button
-                    class="nav-toggle"
-                    aria-label="Toggle menu"
-                    aria-expanded="false"
-                >
-                    ☰
-                </button>
-            </header>
+    <header class="top">
+      <div class="wrap top__in">
+        <a class="brand" href="./"><img src="favicon.svg" alt="" />RawRequest</a>
+        <nav aria-label="Main">
+          <a class="optional" href="#file">The file</a>
+          <a class="optional" href="#testing">Testing</a>
+          <a class="optional" href="#install">Install</a>
+          <a href="reference.html">Reference</a>
+          <a class="optional" href="https://github.com/portablesheep/RawRequest">GitHub</a>
+          <button class="theme" type="button" aria-label="Switch between light and dark" title="Switch between light and dark" hidden>
+            <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg>
+            <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+          </button>
+          <a class="btn btn--primary btn--small" href="https://github.com/portablesheep/RawRequest/releases/latest">Download</a>
+        </nav>
+      </div>
+    </header>
 
-            <main>
-                <!-- Hero Section -->
-                <section class="hero">
-                    <div class="hero-text">
-                        <div
-                            class="eyebrow animate-fade-up"
-                            style="transition-delay: 0ms"
-                        >
-                            Single Go Binary • Three Seamless Modes
-                        </div>
-                        <h1
-                            class="animate-fade-up"
-                            style="transition-delay: 100ms"
-                        >
-                            Write requests in
-                            <span class="gradient-text">.http</span>.<br />Run
-                            them everywhere.
-                        </h1>
-                        <p
-                            class="subhead animate-fade-up"
-                            style="transition-delay: 200ms"
-                        >
-                            A premium, code-first HTTP client platform. Define
-                            outgoing requests and stateful mock APIs
-                            side-by-side. Run from a stunning desktop GUI,
-                            high-concurrency CLI, or stdio-based AI MCP server.
-                        </p>
-                        <div
-                            class="hero-actions animate-fade-up"
-                            style="transition-delay: 300ms"
-                        >
-                            <a
-                                class="btn primary"
-                                href="https://github.com/portablesheep/RawRequest/releases"
-                                target="_blank"
-                                rel="noreferrer"
-                                >Download Desktop App</a
-                            >
-                            <a class="btn ghost" href="#install"
-                                >Install via CLI</a
-                            >
-                        </div>
-                        <div
-                            class="hero-meta animate-fade-up"
-                            style="transition-delay: 400ms"
-                        >
-                            <span class="badge">macOS Cask</span>
-                            <span class="badge">Windows Portable</span>
-                            <span class="badge">Linux / curl</span>
-                            <span class="badge accent">AI Ready</span>
-                        </div>
-                    </div>
+    <main id="main">
+      <div class="wrap hero">
+        <h1>Your API requests are text files. Run them from <em>anywhere</em>.</h1>
+        <p class="lede">
+          RawRequest is an HTTP client for <code>.http</code> files. The requests live in your
+          repository, next to the code they call. A desktop app, a command line and your AI
+          assistant all run the same files, with the same engine.
+        </p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="https://github.com/portablesheep/RawRequest/releases/latest">Download for macOS, Windows or Linux</a>
+          <a class="btn" href="#install">Install from a terminal</a>
+        </div>
+        <ul class="hero__facts">
+          <li>Free and open source (MIT)</li>
+          <li>No account, no cloud</li>
+          <li>Reads JetBrains and VS Code style files</li>
+        </ul>
 
-                    <div
-                        class="hero-card animate-scale-up"
-                        style="transition-delay: 200ms"
-                    >
-                        <div class="card-header">
-                            <span class="card-title">api.http</span>
-                            <span class="card-badge">Mixed Mode</span>
-                        </div>
-                        <pre
-                            class="code"
-                        ><code><span class="cm-comment"># === Environments & Globals ===</span>
-<span class="cm-directive">@env.dev.baseUrl</span> = http://localhost:8080
-<span class="cm-directive">@env.prod.baseUrl</span> = https://api.example.com
-<span class="cm-variable">@contentType</span> = application/json
+        <figure class="shot">
+          <picture>
+            <source srcset="img/app-dark.webp" media="(prefers-color-scheme: dark)" data-dark />
+            <img
+              src="img/app-light.webp"
+              width="2720"
+              height="1640"
+              alt="The RawRequest desktop app: a folder of request files on the left, checkout.http open in the editor, and on the right the five requests that just ran, each with 200 OK."
+            />
+          </picture>
+          <figcaption>
+            Run all on <code>orders/checkout.http</code>. The first step is a login that lives in another file.
+          </figcaption>
+        </figure>
+      </div>
 
-<span class="cm-comment">### 1. Authenticate Outgoing Client Request</span>
-<span class="cm-directive">@name</span> login
-<span class="cm-method">POST</span> <span class="cm-url">{{baseUrl}}/auth/login</span>
-<span class="cm-header">Content-Type:</span> {{contentType}}
-<span class="cm-bracket">{</span>
-  <span class="cm-string">"username"</span>: <span class="cm-string">"admin"</span>,
-  <span class="cm-string">"password"</span>: <span class="cm-string">"{{secret:adminPassword}}"</span>
-<span class="cm-bracket">}</span>
-<span class="cm-keyword">&gt; {</span>
-  <span class="cm-comment">// JavaScript assertion & variable propagation</span>
-  <span class="cm-keyword">assert</span>(response.status === <span class="cm-number">200</span>, <span class="cm-string">"Auth failed"</span>);
-  setVar(<span class="cm-string">'token'</span>, response.json.token);
-<span class="cm-keyword">}</span>
+      <section class="wrap" id="where">
+        <p class="label">one folder, four ways to run it</p>
+        <h2>Write a request once. Use it everywhere you work.</h2>
+        <p class="intro">
+          There is no separate collection format, no export and nothing to keep in step. The
+          file you edit is the file your pipeline runs.
+        </p>
+        <div class="cols">
+          <article class="card">
+            <span class="where">Desktop</span>
+            <h3>Build and debug</h3>
+            <p>
+              A folder sidebar, an editor that underlines mistakes as you type, and a response
+              panel with search, JSON filtering, tests, timing and compare.
+            </p>
+          </article>
+          <article class="card">
+            <span class="where">Terminal and CI</span>
+            <h3>Run a whole folder</h3>
+            <p>Exit code 1 when anything fails, with JUnit and HTML reports for your pipeline.</p>
+            <pre><code class="language-sh">$ rawrequest run ./api -e staging \
+    --report-junit results.xml</code></pre>
+          </article>
+          <article class="card">
+            <span class="where">AI assistant</span>
+            <h3>Let it call your API</h3>
+            <p>
+              An MCP server gives Claude or Copilot your requests as tools, limited to one folder
+              and, if you like, to certain hosts.
+            </p>
+            <pre><code class="language-sh">$ rawrequest mcp --workspace .</code></pre>
+          </article>
+          <article class="card">
+            <span class="where">VS Code</span>
+            <h3>Stay in your editor</h3>
+            <p>
+              An extension adds colouring, a Run link above each request, an environment picker
+              and the same problems the command line reports.
+            </p>
+          </article>
+        </div>
+      </section>
 
-<span class="cm-comment">### 2. Stateful Local Mock Server (SQLite-backed)</span>
-<span class="cm-directive">@mockinit</span>
-<span class="cm-keyword">&lt; {</span>
-  <span class="cm-comment">// Setup schema exactly once upon mock server startup</span>
-  db.exec(<span class="cm-string">"CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT)"</span>);
-<span class="cm-keyword">}</span>
+      <section class="wrap" id="file">
+        <p class="label">the file</p>
+        <h2>Everything about a request is in the file, where a reviewer can read it.</h2>
+        <div class="split">
+          <div class="file">
+            <div class="file__name"><span>orders/checkout.http</span></div>
+            <pre><code class="language-http">### Place an order as the logged-in user
+@name placeOrder
+@depends ../auth/login.http#login
+@expect status == 200
+@expect body.items[0].sku == TEA-001
+@expect time &lt; 2000
+POST {{baseUrl}}/orders
+Authorization: Bearer {{login.response.body.token}}
+Content-Type: application/json
 
-<span class="cm-directive">@mock</span>
-<span class="cm-method">POST</span> <span class="cm-url">/users</span>
-<span class="cm-header">Content-Type:</span> {{contentType}}
-<span class="cm-keyword">&lt; {</span>
-  <span class="cm-keyword">const</span> body = JSON.parse(request.body);
-  <span class="cm-keyword">const</span> res = db.exec(<span class="cm-string">"INSERT INTO users (name) VALUES (?)"</span>, body.name);
+{
+  "customer": "ada",
+  "items": [{ "sku": "TEA-001", "quantity": 2 }]
+}
 
-  response.status = <span class="cm-number">201</span>;
-  response.body = <span class="cm-bracket">{</span> id: res.lastInsertId, name: body.name, stored: <span class="cm-keyword">true</span> <span class="cm-bracket">}</span>;
-<span class="cm-keyword">}</span>
+### Wait until the export is done
+@name exportReady
+@depends placeOrder
+@retry 6 2s
+@expect body.state == done
+GET {{baseUrl}}/exports/{{placeOrder.response.body.exportId}}</code></pre>
+          </div>
+          <ul class="points">
+            <li>
+              <h3>Requests build on each other</h3>
+              <p>
+                <code>@depends</code> runs another request first, from this file or any other,
+                and its response is there to use: <code>{{login.response.body.token}}</code>.
+              </p>
+            </li>
+            <li>
+              <h3>Checks in one line</h3>
+              <p>
+                <code>@expect</code> tests the status, a header, the time or any part of the
+                body. For anything it cannot say, add a JavaScript block after the request.
+              </p>
+            </li>
+            <li>
+              <h3>Waiting and branching</h3>
+              <p>
+                <code>@retry</code> tries again until the checks pass. <code>@if</code> and
+                <code>@skip</code> leave a request out, shown as skipped rather than failed.
+              </p>
+            </li>
+            <li>
+              <h3>More than REST</h3>
+              <p>
+                GraphQL, WebSocket and gRPC requests use the same file, and so do basic, bearer,
+                digest, API key, OAuth 2, AWS and NTLM sign-in.
+              </p>
+            </li>
+          </ul>
+        </div>
+      </section>
 
-<span class="cm-comment">### 3. High-Concurrency Stress Test Benchmark</span>
-<span class="cm-directive">@name</span> stressBenchmark
-<span class="cm-directive">@depends</span> login
-<span class="cm-directive">@load</span> duration=30s users=50 rampUp=5s rps=200
+      <section class="wrap" id="testing">
+        <p class="label">testing</p>
+        <h2>A folder of requests is already a test suite.</h2>
+        <div class="split split--flip">
+          <div>
+            <ol class="steps" aria-label="Example run of orders/checkout.http">
+              <li><span class="n">1</span><span class="m" style="color: var(--post)">POST</span><span>login <span class="src">(../auth/login.http)</span></span><span class="pill">200 OK</span></li>
+              <li><span class="n">2</span><span class="m" style="color: var(--post)">POST</span><span>placeOrder</span><span class="pill">200 OK</span></li>
+              <li><span class="n">3</span><span class="m" style="color: var(--get)">GET</span><span>exportReady</span><span class="pill">200 OK</span></li>
+              <li><span class="n">4</span><span class="m" style="color: var(--delete)">DELETE</span><span>cleanup</span><span class="pill pill--skip">Skipped</span></li>
+            </ol>
+            <pre style="margin-top: 1rem"><code class="language-sh"># Check the files without sending anything
+$ rawrequest lint ./api --strict
 
-<span class="cm-method">GET</span> <span class="cm-url">{{baseUrl}}/profile</span>
-<span class="cm-header">Authorization:</span> Bearer {{token}}</code></pre>
-                    </div>
-                </section>
+# Run everything against staging, with reports
+$ rawrequest run ./api -e staging \
+    --report-junit results.xml --report-html results.html
 
-                <!-- Three Modes Section -->
-                <section id="modes" class="modes-section">
-                    <div class="section-title">
-                        <div class="subtitle">ONE ENGINE • THREE WORKFLOWS</div>
-                        <h2>Seamless Multi-Mode Architecture</h2>
-                        <p>
-                            RawRequest is compiled as a single Go binary that
-                            operates elegantly across three distinct modes
-                            depending on where you are working.
-                        </p>
-                    </div>
-                    <div class="modes-grid">
-                        <div
-                            class="mode-card animate-fade-up"
-                            style="transition-delay: 0ms"
-                        >
-                            <div class="mode-icon desktop">
-                                <svg
-                                    viewBox="0 0 24 24"
-                                    width="28"
-                                    height="28"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="2"
-                                >
-                                    <rect
-                                        x="2"
-                                        y="3"
-                                        width="20"
-                                        height="14"
-                                        rx="2"
-                                        ry="2"
-                                    ></rect>
-                                    <line x1="8" y1="21" x2="16" y2="21"></line>
-                                    <line
-                                        x1="12"
-                                        y1="17"
-                                        x2="12"
-                                        y2="21"
-                                    ></line>
-                                </svg>
-                            </div>
-                            <h3>1. Desktop GUI Mode</h3>
-                            <p>
-                                A beautiful visual editor built with Angular and
-                                Wails. Experience code-first speed with a
-                                premium sidebar outline, fuzzy command palette,
-                                silent disk-watchers, keyring credentials, and
-                                scroll restoration.
-                            </p>
-                            <span class="card-glow-indicator green"></span>
-                        </div>
+# Run once per row of a data file
+$ rawrequest run signup.http --data users.csv --bail</code></pre>
+          </div>
+          <ul class="points">
+            <li>
+              <h3>The same result in the app and in CI</h3>
+              <p>
+                One engine runs your files everywhere, so a request that passes on your desk
+                passes in the pipeline for the same reasons.
+              </p>
+            </li>
+            <li>
+              <h3>Mistakes found before anything is sent</h3>
+              <p>
+                <code>rawrequest lint</code> reports unknown directives, duplicate names,
+                dependencies that do not exist and variables nothing defines. The editor shows
+                the same problems as you type.
+              </p>
+            </li>
+            <li>
+              <h3>Checked against your OpenAPI document</h3>
+              <p>
+                <code>@openapi ./openapi.yaml</code> fails a request whose response does not
+                match what the document describes.
+              </p>
+            </li>
+            <li>
+              <h3>Load tests from the same request</h3>
+              <p>
+                Add <code>@load users=50 duration=30s</code>, or run
+                <code>rawrequest load</code>, to see how the endpoint holds up.
+              </p>
+            </li>
+          </ul>
+        </div>
+      </section>
 
-                        <div
-                            class="mode-card animate-fade-up"
-                            style="transition-delay: 100ms"
-                        >
-                            <div class="mode-icon cli">
-                                <svg
-                                    viewBox="0 0 24 24"
-                                    width="28"
-                                    height="28"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="2"
-                                >
-                                    <polyline
-                                        points="4 17 10 11 4 5"
-                                    ></polyline>
-                                    <line
-                                        x1="12"
-                                        y1="19"
-                                        x2="20"
-                                        y2="19"
-                                    ></line>
-                                </svg>
-                            </div>
-                            <h3>2. Terminal CLI Mode</h3>
-                            <p>
-                                Run requests directly from your shell or
-                                pipelines with <code>rawrequest run</code>. Pipe
-                                responses using `-o body` directly to
-                                <code>jq</code>, or execute heavy performance
-                                tests with <code>rawrequest load</code>.
-                            </p>
-                            <span class="card-glow-indicator violet"></span>
-                        </div>
+      <section class="wrap" id="environments">
+        <p class="label">environments and secrets</p>
+        <h2>Shared settings go in the repository. Secrets do not.</h2>
+        <div class="split">
+          <div>
+            <div class="table">
+              <table>
+                <thead>
+                  <tr><th>File</th><th>Holds</th><th>Commit it?</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><code>http-client.env.json</code></td><td>Values per environment, in the JetBrains format</td><td>Yes</td></tr>
+                  <tr><td><code>http-client.private.env.json</code></td><td>Tokens and passwords; masked in the app and removed from reports</td><td>No</td></tr>
+                  <tr><td><code>_env.http</code></td><td>Variables shared by a folder</td><td>Yes</td></tr>
+                  <tr><td><code>.env</code>, <code>.env.local</code></td><td><code>NAME=value</code> lines</td><td>No</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="note" style="margin-top: 0.9rem">
+              The nearest file wins, and <code>rawrequest envs api.http</code> shows each value and
+              where it came from.
+            </p>
+          </div>
+          <div>
+            <pre><code class="language-http">GET {{baseUrl}}/account
+Authorization: Bearer {{secret:op://Engineering/api/token}}
+X-Key: {{secret:vault://secret/data/api#key}}
+X-Db: {{secret:aws-sm://prod/db#password}}</code></pre>
+            <p style="margin-top: 1rem">
+              Secrets come from the 1Password, Vault and AWS tools you are already signed in to,
+              from the system keychain, or from an environment variable. The value is used for
+              the request and hidden in printed output and reports.
+            </p>
+          </div>
+        </div>
+      </section>
 
-                        <div
-                            class="mode-card animate-fade-up"
-                            style="transition-delay: 200ms"
-                        >
-                            <div class="mode-icon mcp">
-                                <svg
-                                    viewBox="0 0 24 24"
-                                    width="28"
-                                    height="28"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="2"
-                                >
-                                    <path
-                                        d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"
-                                    ></path>
-                                    <polyline
-                                        points="3.27 6.96 12 12.01 20.73 6.96"
-                                    ></polyline>
-                                    <line
-                                        x1="12"
-                                        y1="22.08"
-                                        x2="12"
-                                        y2="12"
-                                    ></line>
-                                </svg>
-                            </div>
-                            <h3>3. AI MCP Mode</h3>
-                            <p>
-                                Provide direct stdio Model Context Protocol
-                                access to your AI assistants (Claude Desktop,
-                                Claude Code, GitHub Copilot). Let AI discover,
-                                read, and invoke your `.http` endpoints to
-                                resolve real-world tasks.
-                            </p>
-                            <span class="card-glow-indicator blue"></span>
-                        </div>
-                    </div>
-                </section>
+      <section class="wrap" id="mock">
+        <p class="label">mock server</p>
+        <h2>The API you are waiting for can live in the same file.</h2>
+        <div class="split split--flip">
+          <div class="file">
+            <div class="file__name"><span>users.http</span></div>
+            <pre><code class="language-http">### Runs once when the mock server starts
+@mockinit
+&lt; {
+  db.exec("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT)");
+}
 
-                <!-- App Screenshots -->
-                <section id="screenshots" class="screenshots">
-                    <div class="section-title">
-                        <div class="subtitle">VISUAL DESIGN</div>
-                        <h2>Premium Workspace</h2>
-                        <p>
-                            Every interface has been refined to look stunning,
-                            respond instantly, and provide pixel-perfect
-                            layouts.
-                        </p>
-                    </div>
+### A route that remembers what it was sent
+@mock
+POST /users
+Content-Type: application/json
 
-                    <div class="shot-grid">
-                        <figure class="shot-card">
-                            <div class="shot-chrome">
-                                <span class="shot-chrome__dot red"></span>
-                                <span class="shot-chrome__dot yellow"></span>
-                                <span class="shot-chrome__dot green"></span>
-                                <div class="shot-chrome__title">
-                                    RawRequest Workspace
-                                </div>
-                            </div>
-                            <img
-                                src="MainWindow.png"
-                                alt="RawRequest main window editor interface"
-                                loading="lazy"
-                            />
-                            <figcaption>
-                                Integrated CodeMirror 6 editor with environment
-                                variables, secrets, response panels, and
-                                sidebars
-                            </figcaption>
-                        </figure>
-                        <figure class="shot-card">
-                            <div class="shot-chrome">
-                                <span class="shot-chrome__dot red"></span>
-                                <span class="shot-chrome__dot yellow"></span>
-                                <span class="shot-chrome__dot green"></span>
-                                <div class="shot-chrome__title">
-                                    High-Concurrency Test
-                                </div>
-                            </div>
-                            <img
-                                src="LoadTestInProgress.png"
-                                alt="Load test running in GUI"
-                                loading="lazy"
-                            />
-                            <figcaption>
-                                Visual load testing displaying real-time
-                                requests-per-second, status breakdowns, and
-                                metrics
-                            </figcaption>
-                        </figure>
-                        <figure class="shot-card">
-                            <div class="shot-chrome">
-                                <span class="shot-chrome__dot red"></span>
-                                <span class="shot-chrome__dot yellow"></span>
-                                <span class="shot-chrome__dot green"></span>
-                                <div class="shot-chrome__title">
-                                    Benchmark Percentiles
-                                </div>
-                            </div>
-                            <img
-                                src="LoadTestResult.png"
-                                alt="Load test results analytics"
-                                loading="lazy"
-                            />
-                            <figcaption>
-                                Detailed test execution results displaying RPS
-                                charts, latencies percentiles, and errors
-                            </figcaption>
-                        </figure>
-                    </div>
-                </section>
-
-                <!-- Mocking Section -->
-                <section
-                    id="mocking"
-                    class="feature-section animate-slide-left"
-                >
-                    <div class="feature-section__text">
-                        <div class="badge-label green">
-                            STATEFUL PROTOTYPING
-                        </div>
-                        <h2>SQLite-Backed JS Mock Server</h2>
-                        <p>
-                            Tired of running mock definitions in another
-                            process? Define your mock endpoints in the
-                            <strong>exact same `.http` file</strong>. Any block
-                            marked with a <code>@mock</code> decorator becomes a
-                            local API route instantly.
-                        </p>
-                        <p>
-                            With the new <code>@mockinit</code> directive, you can execute database creation and data seeding scripts exactly once at mock server startup, ensuring your standard route mocks remain completely clean.
-                        </p>
-                        <div class="mock-apis">
-                            <div class="mcp-tool">
-                                <code>db.exec(sql, ...args)</code>
-                                <span
-                                    >Execute write schemas (CREATE, INSERT,
-                                    UPDATE) with full details.</span
-                                >
-                            </div>
-                            <div class="mcp-tool">
-                                <code>db.query(sql, ...args)</code>
-                                <span
-                                    >Retrieve relational data tables and return
-                                    clean JSON lists dynamically.</span
-                                >
-                            </div>
-                        </div>
-                        <p class="premium-dx-callout">
-                            <strong>Premium DX:</strong> `@mock` requests are
-                            excluded from run trigger gutters, command palettes,
-                            and outlines to keep your client focus clean, while
-                            path-parameter variables automatically bypass linter
-                            warnings!
-                        </p>
-                    </div>
-                    <div class="feature-section__visual code-container">
-                        <div class="card-header">
-                            <span>Mock Database Script</span>
-                            <span class="dot-indicator green"></span>
-                        </div>
-                        <pre
-                            class="code"
-                        ><code><span class="cm-directive">### Stateful Mock Endpoint</span>
-<span class="cm-directive">@mock</span>
-<span class="cm-method">GET</span> <span class="cm-url">/users/{{id}}</span>
-<span class="cm-header">Content-Type:</span> application/json
-<span class="cm-keyword">&lt; {</span>
-  <span class="cm-comment">// 1. Retrieve the path parameter directly</span>
-  <span class="cm-keyword">const</span> userId = request.params.id;
-
-  <span class="cm-comment">// 2. Query your persistent local SQLite DB</span>
-  <span class="cm-keyword">const</span> user = db.query(
-    <span class="cm-string">"SELECT * FROM users WHERE id = ?"</span>,
-    userId
-  )[<span class="cm-number">0</span>];
-
-  <span class="cm-comment">// 3. Return a stateful mock response</span>
-  <span class="cm-keyword">if</span> (user) {
-    response.status = <span class="cm-number">200</span>;
-    response.body = user;
-  } <span class="cm-keyword">else</span> {
-    response.status = <span class="cm-number">404</span>;
-    response.body = <span class="cm-bracket">{</span> error: <span class="cm-string">"User not found"</span> <span class="cm-bracket">}</span>;
-  }
-<span class="cm-keyword">}</span></code></pre>
-                    </div>
-                </section>
-
-                <!-- Concurrency Benchmarking Section -->
-                <section
-                    id="benchmarks"
-                    class="feature-section animate-slide-right"
-                >
-                    <div class="feature-section__visual screenshot-container">
-                        <div class="shot-chrome">
-                            <span class="shot-chrome__dot red"></span>
-                            <span class="shot-chrome__dot yellow"></span>
-                            <span class="shot-chrome__dot green"></span>
-                            <div class="shot-chrome__title">
-                                Performance Analytics
-                            </div>
-                        </div>
-                        <img
-                            src="LoadTestResult.png"
-                            alt="Load test details charts"
-                            style="width: 100%; height: auto; display: block"
-                        />
-                    </div>
-                    <div class="feature-section__text">
-                        <div class="badge-label violet">STRESS BENCHMARKS</div>
-                        <h2>Native Concurrency Load Testing</h2>
-                        <p>
-                            Ensure your APIs can handle real-world scale before
-                            shipping. The <code>@load</code> directive lets you
-                            run high-concurrency load tests directly from any
-                            request definition.
-                        </p>
-                        <p>
-                            Specify custom RPS caps, concurrent virtual users,
-                            duration intervals, and ramp-up curves. Monitor
-                            performance live in the GUI or trigger head-less
-                            runs directly in terminal configurations.
-                        </p>
-                        <div class="mcp-tools">
-                            <div class="mcp-tool">
-                                <code
-                                    >rawrequest load api.http -n profile --users
-                                    100 --duration 30s</code
-                                >
-                                <span
-                                    >Trigger instant CLI load tests with
-                                    overridden user parameters.</span
-                                >
-                            </div>
-                            <div class="mcp-tool">
-                                <code>--fail-rate 0.02 --rps 500</code>
-                                <span
-                                    >Configure failure abort rate thresholds and
-                                    maximum RPS targets.</span
-                                >
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- AI-Powered MCP Server Section -->
-                <section id="mcp" class="feature-section animate-slide-left">
-                    <div class="feature-section__text">
-                        <div class="badge-label blue">AI INTEGRATION</div>
-                        <h2>Stdio Model Context Protocol</h2>
-                        <p>
-                            RawRequest operates as a direct Model Context
-                            Protocol (MCP) server. Instead of copy-pasting API
-                            structures to your AI assistants, let AI discover
-                            and run requests autonomously.
-                        </p>
-                        <p>
-                            Assistants like Claude Desktop, Claude Code, and
-                            GitHub Copilot discover `.http` files in your
-                            workspace, fetch variables, and run requests.
-                            Secrets are fetched securely from the system
-                            keyring.
-                        </p>
-                        <div class="mcp-tools">
-                            <div class="mcp-tool">
-                                <code>list_files</code>
-                                <span
-                                    >Scan the current workspace and discover all
-                                    .http documents.</span
-                                >
-                            </div>
-                            <div class="mcp-tool">
-                                <code>list_requests</code>
-                                <span
-                                    >Dissect request structures (URL,
-                                    parameters, dependency chains).</span
-                                >
-                            </div>
-                            <div class="mcp-tool">
-                                <code>run_request</code>
-                                <span
-                                    >Execute requests and stream responses and
-                                    timings back to the AI.</span
-                                >
-                            </div>
-                            <div class="mcp-tool">
-                                <code>list_environments</code>
-                                <span
-                                    >Inspect available environments and their
-                                    variables for a file.</span
-                                >
-                            </div>
-                            <div class="mcp-tool">
-                                <code>set_variable</code>
-                                <span
-                                    >Set a session-scoped variable before
-                                    request execution.</span
-                                >
-                            </div>
-                            <div class="mcp-tool">
-                                <code>create_request</code>
-                                <span
-                                    >Create a named HTTP request directly in a
-                                    `.http` file.</span
-                                >
-                            </div>
-                            <div class="mcp-tool">
-                                <code>update_request</code>
-                                <span
-                                    >Modify an existing named request while
-                                    preserving file structure.</span
-                                >
-                            </div>
-                            <div class="mcp-tool">
-                                <code>save_variable</code>
-                                <span
-                                    >Persist a global or environment variable
-                                    back into the file.</span
-                                >
-                            </div>
-                        </div>
-                    </div>
-                    <div class="feature-section__visual code-container">
-                        <div class="card-header">
-                            <span>Claude Desktop Config</span>
-                            <span class="dot-indicator blue"></span>
-                        </div>
-                        <pre class="code"><code>{
-  <span class="cm-string">"mcpServers"</span>: {
-    <span class="cm-string">"rawrequest"</span>: {
-      <span class="cm-string">"command"</span>: <span class="cm-string">"rawrequest"</span>,
-      <span class="cm-string">"args"</span>: [
-        <span class="cm-string">"mcp"</span>,
-        <span class="cm-string">"--workspace"</span>,
-        <span class="cm-string">"/absolute/path/to/project"</span>
-      ]
-    }
-  }
+&lt; {
+  const body = JSON.parse(request.body);
+  const row = db.exec("INSERT INTO users (name) VALUES (?)", body.name);
+  response.status = 201;
+  response.body = { id: row.lastInsertId, name: body.name };
 }</code></pre>
-                    </div>
-                </section>
-                <!-- Workflow Step Section -->
-                <section id="workflow" class="workflow">
-                    <div class="section-title">
-                        <div class="subtitle">STEPS TO LAUNCH</div>
-                        <h2>Authoring Workflow</h2>
-                        <p>
-                            How developers write and manage requests without
-                            leaving their IDE boundaries.
-                        </p>
-                    </div>
-                    <div class="steps">
-                        <div
-                            class="step animate-fade-up"
-                            style="transition-delay: 0ms"
-                        >
-                            <div class="step-icon">01</div>
-                            <div>
-                                <h3>Draft HTTP Documents</h3>
-                                <p>
-                                    Write standard REST/gRPC actions alongside
-                                    stateful local `@mock` routes and pre/post
-                                    JS scripts inside a readable `.http` file.
-                                </p>
-                            </div>
-                        </div>
-                        <div
-                            class="step animate-fade-up"
-                            style="transition-delay: 100ms"
-                        >
-                            <div class="step-icon">02</div>
-                            <div>
-                                <h3>Bind Environments</h3>
-                                <p>
-                                    Configure different host profiles and inject
-                                    secure credentials using encrypted system OS
-                                    keychain variables.
-                                </p>
-                            </div>
-                        </div>
-                        <div
-                            class="step animate-fade-up"
-                            style="transition-delay: 200ms"
-                        >
-                            <div class="step-icon">03</div>
-                            <div>
-                                <h3>Execute & Automate</h3>
-                                <p>
-                                    Hit triggers via Wails GUI, schedule stress
-                                    benchmarks in terminal, or let an AI agent
-                                    invoke stdio MCP commands.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-                </section>
+          </div>
+          <ul class="points">
+            <li>
+              <h3>Fixed answers or real behaviour</h3>
+              <p>
+                A <code>@mock</code> route returns the body you write, or runs JavaScript with a
+                SQLite database behind it, so a created record can be read back.
+              </p>
+            </li>
+            <li>
+              <h3>Starts from the app or the terminal</h3>
+              <p>
+                <code>rawrequest mock users.http</code> serves the routes on your machine. Front
+                end and back end can agree on a contract and work in parallel.
+              </p>
+            </li>
+          </ul>
+        </div>
+      </section>
 
-                <!-- Install & Getting Started Section -->
-                <section id="install" class="install">
-                    <div class="section-title">
-                        <div class="subtitle">GET STARTED</div>
-                        <h2>Installation Guides</h2>
-                        <p>
-                            Choose the installation path that suits your
-                            environment and command workflow.
-                        </p>
-                    </div>
+      <section class="wrap" id="import">
+        <p class="label">coming from another client</p>
+        <h2>Bring your collections. Keep them current.</h2>
+        <div class="split">
+          <div>
+            <p>
+              RawRequest reads Postman, Insomnia and Bruno collections and OpenAPI documents, and
+              turns their requests, scripts, sign-in and environments into <code>.http</code>
+              files. A cURL command pasted into the editor becomes a request.
+            </p>
+            <p style="margin-top: 1rem">
+              When the API changes, <code>--sync</code> adds the new operations and leaves your
+              edits alone.
+            </p>
+          </div>
+          <pre><code class="language-sh">$ rawrequest import MyApi.postman_collection.json --dir ./api
 
-                    <div class="grid">
-                        <div
-                            class="card animate-fade-up"
-                            style="transition-delay: 0ms"
-                        >
-                            <h3>macOS (Homebrew)</h3>
-                            <p>
-                                Tap and install the GUI desktop cask instantly:
-                            </p>
-                            <pre
-                                class="code"
-                            ><code>brew tap portablesheep/rawrequest
+# Later: see what a new version of the API would change
+$ rawrequest import openapi.yaml --dir ./api --sync --dry-run
+$ rawrequest import openapi.yaml --dir ./api --sync</code></pre>
+        </div>
+      </section>
+
+      <section class="wrap" id="install">
+        <p class="label">install</p>
+        <h2>Install</h2>
+        <p class="intro">
+          One program is the desktop app and the <code>rawrequest</code> command. Or take a file
+          from the <a href="https://github.com/portablesheep/RawRequest/releases/latest">latest release</a>.
+        </p>
+        <div class="install">
+          <article class="card">
+            <h3>macOS</h3>
+            <div class="cmd">
+              <button class="copy" type="button">Copy</button>
+              <pre><code class="language-sh">brew tap portablesheep/rawrequest https://github.com/portablesheep/homebrew-rawrequest
 brew install --cask rawrequest</code></pre>
-                        </div>
-                        <div
-                            class="card animate-fade-up"
-                            style="transition-delay: 100ms"
-                        >
-                            <h3>macOS / Linux (curl)</h3>
-                            <p>
-                                Install the global binary and setup path
-                                integrations:
-                            </p>
-                            <pre
-                                class="code"
-                            ><code>curl -fsSL \
-  https://raw.<wbr />githubusercontent.<wbr />com/<wbr />portablesheep/<wbr />RawRequest/<wbr />main/<wbr />scripts/<wbr />install.sh \
-  | bash</code></pre>
-                        </div>
-                        <div
-                            class="card animate-fade-up"
-                            style="transition-delay: 200ms"
-                        >
-                            <h3>Windows (PowerShell)</h3>
-                            <p>
-                                Run the secure installation command in
-                                PowerShell:
-                            </p>
-                            <pre
-                                class="code"
-                            ><code>irm https://raw.<wbr />githubusercontent.<wbr />com/<wbr />portablesheep/<wbr />RawRequest/<wbr />main/<wbr />scripts/<wbr />install.ps1 |
-  iex</code></pre>
-                        </div>
-                        <div
-                            class="card animate-fade-up"
-                            style="transition-delay: 300ms"
-                        >
-                            <h3>CLI Mode Examples</h3>
-                            <p>
-                                Run request suites and pipe the body results
-                                dynamically:
-                            </p>
-                            <pre class="code"><code># Run specific named request
-rawrequest run api.http -n login -e dev
-
-# Extract and pipe body response to jq
-rawrequest run api.http -n getUser -o body | jq .</code></pre>
-                        </div>
-                    </div>
-                </section>
-
-                <!-- CTA Section -->
-                <section class="cta animate-fade-up">
-                    <div class="cta-content">
-                        <h2>Ready to revolutionize your API client?</h2>
-                        <p>
-                            Experience code-first speed across GUI, CLI, and AI
-                            environments. 100% local, lightweight, and
-                            Git-friendly.
-                        </p>
-                    </div>
-                    <div class="cta-actions">
-                        <a
-                            class="btn primary btn-lg"
-                            href="https://github.com/portablesheep/RawRequest/releases"
-                            target="_blank"
-                            rel="noreferrer"
-                            >Download RawRequest</a
-                        >
-                        <a
-                            class="btn ghost btn-lg"
-                            href="https://github.com/portablesheep/RawRequest"
-                            target="_blank"
-                            rel="noreferrer"
-                            >Star on GitHub</a
-                        >
-                    </div>
-                </section>
-            </main>
-
-            <!-- Footer -->
-            <footer class="footer">
-                <div class="footer-left">
-                    <div class="logo">
-                        <img
-                            class="logo-mark"
-                            src="favicon.svg"
-                            alt=""
-                            width="28"
-                            height="28"
-                        />
-                        <span class="logo-text">RawRequest</span>
-                    </div>
-                    <p class="footer-meta">
-                        MIT License. Built with Wails,
-                        Go, and Angular.
-                    </p>
-                </div>
-                <div class="footer-links">
-                    <a
-                        href="https://github.com/portablesheep/RawRequest"
-                        target="_blank"
-                        rel="noreferrer"
-                        >GitHub Project</a
-                    >
-                    <a
-                        href="https://github.com/portablesheep/RawRequest/releases"
-                        target="_blank"
-                        rel="noreferrer"
-                        >Releases</a
-                    >
-                    <a
-                        href="https://github.com/portablesheep/RawRequest/blob/main/LICENSE"
-                        target="_blank"
-                        rel="noreferrer"
-                        >License Terms</a
-                    >
-                </div>
-            </footer>
+            </div>
+            <p class="note">Or the <code>.dmg</code> from the release page.</p>
+          </article>
+          <article class="card">
+            <h3>Windows</h3>
+            <div class="cmd">
+              <button class="copy" type="button">Copy</button>
+              <pre><code class="language-sh">scoop install https://github.com/portablesheep/RawRequest/releases/latest/download/rawrequest.json</code></pre>
+            </div>
+            <div class="cmd">
+              <button class="copy" type="button">Copy</button>
+              <pre><code class="language-sh">irm https://raw.githubusercontent.com/portablesheep/RawRequest/main/scripts/install.ps1 | iex</code></pre>
+            </div>
+            <p class="note">Both update themselves from inside the app. There is also a setup program.</p>
+          </article>
+          <article class="card">
+            <h3>Linux</h3>
+            <div class="cmd">
+              <button class="copy" type="button">Copy</button>
+              <pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/portablesheep/RawRequest/main/scripts/install.sh | bash</code></pre>
+            </div>
+            <p class="note">
+              Installs to <code>~/.local/bin</code> without sudo (x86_64). Needs GTK 3 and WebKitGTK
+              4.1. A <code>.deb</code> is on the release page.
+            </p>
+          </article>
         </div>
 
-        <script>
-            document.addEventListener("DOMContentLoaded", () => {
-                // Intersection Observer for scroll triggers
-                const observer = new IntersectionObserver(
-                    (entries) => {
-                        entries.forEach((entry) => {
-                            if (entry.isIntersecting) {
-                                entry.target.classList.add("visible");
-                                observer.unobserve(entry.target);
-                            }
-                        });
-                    },
-                    { threshold: 0.15 },
-                );
+        <h3 style="margin-top: 3rem">Good to know before you switch</h3>
+        <ul class="limits">
+          <li>Teams share requests through Git. There is no hosted workspace or live collaboration.</li>
+          <li>The Windows build is not code-signed yet, so Windows warns the first time you run it.</li>
+          <li>The VS Code extension is not on the Marketplace yet; you build it from the repository.</li>
+          <li>On Linux, updates come from re-running the install command rather than from inside the app.</li>
+        </ul>
+      </section>
 
-                document
-                    .querySelectorAll(
-                        ".animate-fade-up, .animate-slide-left, .animate-slide-right, .animate-scale-up",
-                    )
-                    .forEach((el) => {
-                        observer.observe(el);
-                    });
+      <div class="end">
+        <div class="wrap">
+          <h2>Put the first request next to the code it calls.</h2>
+          <div class="hero__actions">
+            <a class="btn btn--primary" href="https://github.com/portablesheep/RawRequest/releases/latest">Download RawRequest</a>
+            <a class="btn" href="reference.html">Read the reference</a>
+          </div>
+        </div>
+      </div>
+    </main>
 
-                // Navigation blur sticky activation
-                const nav = document.getElementById("navbar");
-                window.addEventListener(
-                    "scroll",
-                    () => {
-                        if (window.scrollY > 50) {
-                            nav.classList.add("scrolled");
-                        } else {
-                            nav.classList.remove("scrolled");
-                        }
-                    },
-                    { passive: true },
-                );
+    <footer>
+      <div class="wrap">
+        <span class="grow">RawRequest is free software under the MIT license.</span>
+        <a href="reference.html">Reference</a>
+        <a href="https://github.com/portablesheep/RawRequest">Source</a>
+        <a href="https://github.com/portablesheep/RawRequest/issues">Report a problem</a>
+        <a href="https://github.com/portablesheep/RawRequest/releases">Releases</a>
+      </div>
+    </footer>
 
-                // Immediate hero animation trigger
-                setTimeout(() => {
-                    document
-                        .querySelectorAll(
-                            ".hero .animate-fade-up, .hero .animate-scale-up",
-                        )
-                        .forEach((el) => {
-                            el.classList.add("visible");
-                        });
-                }, 50);
-
-                // Mobile drawer nav trigger
-                const toggle = document.querySelector(".nav-toggle");
-                const links = document.querySelector(".nav-links");
-
-                if (toggle && links) {
-                    toggle.addEventListener("click", () => {
-                        const open = links.classList.toggle("open");
-                        toggle.setAttribute("aria-expanded", open);
-                        toggle.textContent = open ? "✕" : "☰";
-                    });
-
-                    // Close links on anchor tap
-                    links.addEventListener("click", (e) => {
-                        if (e.target.tagName === "A") {
-                            links.classList.remove("open");
-                            toggle.setAttribute("aria-expanded", "false");
-                            toggle.textContent = "☰";
-                        }
-                    });
-                }
-            });
-        </script>
-    </body>
+    <script src="site.js" defer></script>
+  </body>
 </html>
