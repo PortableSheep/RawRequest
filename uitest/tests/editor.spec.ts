@@ -9,7 +9,8 @@ test('the editor underlines what the parser cannot accept', async ({ app }) => {
   await expect(app.locator('.cm-lintRange-error').first()).toBeVisible();
 
   await typeInEditor(app, 'GET {{baseUrl}}/echo\n');
-  await expect(app.locator('.cm-lintRange-error')).toHaveCount(0);
+  // Says which text is still underlined if this fails.
+  await expect.poll(() => app.locator('.cm-lintRange-error').allInnerTexts(), { timeout: 15_000 }).toEqual([]);
 });
 
 test('a request typed into the editor runs with the keyboard', async ({ app }) => {

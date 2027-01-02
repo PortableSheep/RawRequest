@@ -74,10 +74,22 @@ export async function runFile(page: Page, file: string, env = 'test'): Promise<v
 
 export const editor = (page: Page) => page.locator('.cm-content');
 
-/** Replaces what is in the editor. */
+/** The editor's text, line by line. */
+export async function editorText(page: Page): Promise<string> {
+  return (await editor(page).locator('.cm-line').allInnerTexts()).map((l) => l.replace(/\n$/, '')).join('\n');
+}
+
+/**
+ * Replaces what is in the editor, and makes sure that is what happened: a
+ * notice that takes the keyboard for a moment would otherwise leave the old
+ * text in place and the test looking at something else.
+ */
 export async function typeInEditor(page: Page, text: string): Promise<void> {
-  await editor(page).click();
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.press('Delete');
-  await page.keyboard.insertText(text);
+  await expect(async () => {
+    await editor(page).click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.insertText(text);
+    expect(await editorText(page)).toBe(text);
+  }).toPass({ timeout: 20_000 });
 }
