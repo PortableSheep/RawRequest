@@ -21,6 +21,13 @@ updates:
     labels:
       - "dependencies"
       - "frontend"
+    ignore:
+      # Major versions are taken on purpose, together (Angular's packages
+      # have to move as a set), not one pull request per package.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Must stay at the oldest VS Code the extension supports (engines.vscode).
+      - dependency-name: "@types/vscode"
     # One pull request for minor and patch updates instead of one per package.
     groups:
       npm-minor-and-patch:

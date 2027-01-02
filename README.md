@@ -457,6 +457,9 @@ The end-to-end scenarios are plain `.http` files in [e2e/suite](e2e/suite):
 everything under `pass/` must succeed and lint clean, everything under `fail/`
 must fail with the text on its first line. Add a file to cover a new case.
 
+The desktop app itself is tested by driving it: [uitest](uitest) starts the
+real app and clicks through it with Playwright (`cd uitest && npm test`).
+
 ## License
 
 MIT — see [LICENSE](./LICENSE). Free for personal and commercial use.

@@ -146,6 +146,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private destroy$ = new Subject<void>();
   private parseDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingParse: string | null = null;
   private readonly PARSE_DEBOUNCE_MS = 150;
 
   constructor() {
@@ -239,15 +240,29 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       clearTimeout(this.parseDebounceTimer);
     }
     this.ws.updateRawContent(content);
-    this.parseDebounceTimer = setTimeout(() => {
+    this.pendingParse = content;
+    this.parseDebounceTimer = setTimeout(() => this.flushPendingParse(), this.PARSE_DEBOUNCE_MS);
+  }
+
+  /**
+   * Parses what was typed last, now. Running a request right after typing
+   * must send what is on screen, not what was there before the last keys.
+   */
+  private flushPendingParse(): void {
+    if (this.parseDebounceTimer) {
+      clearTimeout(this.parseDebounceTimer);
       this.parseDebounceTimer = null;
-      this.ws.updateFileContent(content);
-    }, this.PARSE_DEBOUNCE_MS);
+    }
+    if (this.pendingParse === null) return;
+    const content = this.pendingParse;
+    this.pendingParse = null;
+    this.ws.updateFileContent(content);
   }
 
   // --- Request execution ---
 
   onRequestExecute(requestIndex: number) {
+    this.flushPendingParse();
     this.reqExec.onRequestExecute(
       requestIndex,
       this.ws.files(),
@@ -290,6 +305,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /** Runs the whole file in order; each step shows in the response panel. */
   runAll(): void {
+    this.flushPendingParse();
     const indexes = runnableIndexes(this.currentFile.requests);
     if (this.isRequestRunning) return;
     if (!indexes.length) {

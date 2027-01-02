@@ -50,7 +50,7 @@
             <button type="button" class="steps__item" [attr.aria-current]="step.id === current.id ? 'true' : null" (click)="selectedId.set(step.id)">
               <span class="steps__number">{{ i + 1 }}</span>
               <span class="steps__method" [attr.data-method]="step.request.method">{{ step.request.method }}</span>
-              <span class="steps__name" [title]="step.request.url">{{ step.request.name || step.label }}</span>
+              <span class="steps__name" [title]="step.request.url">{{ step.label }}</span>
               <span [class]="statusClass(step)">{{ statusLabel(step) }}</span>
               <span class="steps__time">{{ step.response?.status ? step.response!.responseTime + ' ms' : '' }}</span>
             </button>

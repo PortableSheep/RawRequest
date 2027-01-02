@@ -1,0 +1,63 @@
+name: UI tests
+
+# Drives the real desktop app from a browser; see uitest/README.md.
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "internal/**"
+      - "uitest/**"
+      - "e2e/**"
+      - "main.go"
+      - "go.mod"
+      - ".github/workflows/ui-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            frontend/package-lock.json
+            uitest/package-lock.json
+
+      - name: Install Wails
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.8
+
+      - name: Install dependencies
+        run: |
+          npm ci --prefix frontend
+          npm ci --prefix uitest
+          cd uitest && npx playwright install chromium
+
+      - name: Run the UI tests
+        working-directory: uitest
+        run: npm test
+
+      - name: Keep the report and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-test-report
+          path: |
+            uitest/playwright-report
+            uitest/.tmp/*.log
+          if-no-files-found: ignore

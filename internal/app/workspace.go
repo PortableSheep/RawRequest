@@ -34,6 +34,9 @@ type WorkspaceRequest struct {
 }
 
 func (a *App) OpenFolderDialog() (string, error) {
+	if t := readTestDialogs(); t != nil && t.OpenFolder != nil {
+		return *t.OpenFolder, nil
+	}
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Open Folder", CanCreateDirectories: true})
 }
 
