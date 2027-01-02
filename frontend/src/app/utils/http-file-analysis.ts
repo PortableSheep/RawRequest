@@ -10,7 +10,8 @@ export const PLACEHOLDER_REGEX = /\{\{([^}]+)\}\}/g;
 export const SECRET_PLACEHOLDER_REGEX = /^secret:(.+)$/;
 export const EXTERNAL_SECRET_SCHEME_REGEX = /^(op|doppler|aws|vault|custom):\/\//;
 export const ENV_PLACEHOLDER_REGEX = /^env\.([^.]+)\.(.+)$/;
-export const REQUEST_REF_PLACEHOLDER_REGEX = /^(request\d+)\.(response\.(body|status|headers|json|timing|size).*)/;
+// A response reference: by position (request1.response…) or by @name (login.response…).
+export const REQUEST_REF_PLACEHOLDER_REGEX = /^([A-Za-z_][\w-]*)\.(response\.(body|status|headers|json|timing|size).*)/;
 
 export interface PlaceholderMatch {
   raw: string;
